@@ -57,7 +57,7 @@ def test_scenario_simulator_math_and_breakeven():
 def test_postgres_and_gold_parquet_reconciliation():
     """Verify PostgreSQL reporting views reconcile with Spark Gold Parquet tables."""
     settings = get_settings()
-    if not settings.db.password or not check_db_connection(settings.db):
+    if not settings.db.is_configured or not check_db_connection(settings.db):
         pytest.skip("PostgreSQL not configured or reachable in this test environment")
 
     gold_op = settings.gold_data_dir / "order_profitability"

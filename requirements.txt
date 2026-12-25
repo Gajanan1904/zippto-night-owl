@@ -1,13 +1,11 @@
-pyspark==4.1.4
+# Core Streamlit Decision Engine & Neon PostgreSQL Runtime Dependencies
 pandas==2.3.3
 pyarrow==21.0.0
 numpy==2.3.5
 sqlalchemy==2.0.48
 psycopg[binary]==3.3.11
-psycopg2-binary==2.9.11
 streamlit==1.69.0
 plotly==6.5.2
-pytest==8.3.5
 python-dotenv==1.1.0
 scipy==1.15.2
 statsmodels==0.14.4

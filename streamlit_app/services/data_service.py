@@ -42,8 +42,8 @@ def get_db_engine() -> Engine:
 def check_db_health() -> tuple[bool, str]:
     """Verify PostgreSQL availability without crashing the UI."""
     settings = get_settings()
-    if not settings.db.password:
-        return False, "Missing PG_PASSWORD in .env configuration."
+    if not settings.db.is_configured:
+        return False, "Missing DATABASE_URL or PG_PASSWORD in .env configuration."
     ok = test_connection(settings.db)
     if not ok:
         return (

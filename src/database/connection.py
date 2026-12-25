@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import socket
+import time
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
@@ -14,14 +16,37 @@ from config.settings import DatabaseConfig
 logger = logging.getLogger("night_owl.database")
 
 
+def _resolve_ipv4_safe(host: str, port: int, retries: int = 3) -> str | None:
+    """Resolve an IPv4 address with retries for remote hosts; falls back cleanly to standard DNS."""
+    if not host or host in ("localhost", "127.0.0.1"):
+        return None
+    for attempt in range(retries):
+        try:
+            return socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        except OSError:
+            if attempt < retries - 1:
+                time.sleep(0.8 * (attempt + 1))
+    return None
+
+
 def get_engine(db_cfg: DatabaseConfig, admin: bool = False) -> Engine:
     """Create a SQLAlchemy 2.0 Engine using psycopg3."""
-    if not db_cfg.password:
+    if not db_cfg.is_configured:
         raise ValueError(
-            "PG_PASSWORD is not set. Configure .env with valid PostgreSQL credentials before connecting."
+            "DATABASE_URL or PG_PASSWORD is not set. Configure .env with valid PostgreSQL credentials before connecting."
         )
     url = db_cfg.admin_sqlalchemy_url if admin else db_cfg.sqlalchemy_url
-    return create_engine(url, pool_pre_ping=True, future=True)
+    connect_args: dict[str, object] = {"connect_timeout": 15}
+    ipv4 = _resolve_ipv4_safe(db_cfg.host, db_cfg.port)
+    if ipv4:
+        connect_args["hostaddr"] = ipv4
+    return create_engine(
+        url,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        connect_args=connect_args,
+        future=True,
+    )
 
 
 def ensure_database_exists(db_cfg: DatabaseConfig) -> None:
@@ -72,7 +97,7 @@ def test_connection(db_cfg: DatabaseConfig) -> bool:
             conn.execute(text("SELECT 1"))
         return True
     except Exception as exc:
-        logger.error("PostgreSQL connection check failed: %s", exc)
+        logger.error("PostgreSQL connection check failed (%s)", type(exc).__name__)
         return False
     finally:
         engine.dispose()
