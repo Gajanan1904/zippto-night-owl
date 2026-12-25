@@ -89,15 +89,19 @@ def apply_sql_file(engine: Engine, sql_path: Path) -> None:
         raise
 
 
-def test_connection(db_cfg: DatabaseConfig) -> bool:
-    """Verify PostgreSQL connectivity cleanly for UI/CLI diagnostics."""
-    engine = get_engine(db_cfg)
-    try:
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        return True
-    except Exception as exc:
-        logger.error("PostgreSQL connection check failed (%s)", type(exc).__name__)
-        return False
-    finally:
-        engine.dispose()
+def test_connection(db_cfg: DatabaseConfig, retries: int = 2) -> bool:
+    """Verify PostgreSQL connectivity cleanly for UI/CLI diagnostics (absorbs cold-wake latency)."""
+    for attempt in range(retries):
+        engine = get_engine(db_cfg)
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            return True
+        except Exception as exc:
+            if attempt == retries - 1:
+                logger.error("PostgreSQL connection check failed (%s)", type(exc).__name__)
+                return False
+            time.sleep(1.5)
+        finally:
+            engine.dispose()
+    return False

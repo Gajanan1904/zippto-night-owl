@@ -46,10 +46,12 @@ def check_db_health() -> tuple[bool, str]:
         return False, "Missing DATABASE_URL or PG_PASSWORD in .env configuration."
     ok = test_connection(settings.db)
     if not ok:
-        return (
-            False,
-            f"Cannot connect to PostgreSQL at {settings.db.host}:{settings.db.port}/{settings.db.database}.",
+        target_label = (
+            "configured cloud PostgreSQL / Neon warehouse"
+            if settings.db.database_url or (settings.db.host not in ("localhost", "127.0.0.1"))
+            else f"{settings.db.host}:{settings.db.port}/{settings.db.database}"
         )
+        return False, f"Cannot connect to {target_label}. Verify credentials and SSL settings."
     return True, "Connected to PostgreSQL analytical warehouse."
 
 

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import io
 import logging
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
 
 import pandas as pd
-from pyspark.sql import DataFrame
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame
 
 logger = logging.getLogger("night_owl.repositories")
 
