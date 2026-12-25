@@ -503,6 +503,7 @@ def tool_simulate_what_if_scenario(
         "assumptions": [
             f"Simulated order volume held at {vol_pct:.1f}% of observed baseline ({sim_orders:,} orders).",
             "Does NOT predict automatic demand elasticity; only binary ₹0 vs ₹25 fee randomization (+14.86% lift at ₹0) was tested historically.",
+            "Simulator precision note: AI tool uses unrounded baseline AOV (₹475.07597 → ₹315,236.64 CFO Turnaround), while Page 5 UI AOV slider initializes at 2-decimal rounded ₹475.08 (→ ₹315,263; +₹26.00 rounding delta).",
         ],
         "limitations": ["Store consolidation assumptions do not endogenously model SLA latency shifts; monitor with live holdout pilots."],
     }
