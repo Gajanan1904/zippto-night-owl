@@ -180,5 +180,11 @@ For **Power BI Desktop**, connect to PostgreSQL (`reporting.*` views deployed by
 - **Reproducible Notebooks (`notebooks/`):**
   - [01_data_exploration.ipynb](notebooks/01_data_exploration.ipynb): Schema overview, mandatory Q1–Q7 metrics, hourly night profitability, and city scorecard.
   - [02_data_quality.ipynb](notebooks/02_data_quality.ipynb): ETL audit log, UTC/IST boundary verification, deduplication breakdown, FK integrity, and live-vs-snapshot reconciliation.
-  - [03_advanced_analysis.ipynb](notebooks/03_advanced_analysis.ipynb): Zero-safe store-night break-even, sub-₹296 basket economics, Welch + 2,000-rep bootstrap ITT stats, MDE, and post-hoc TOST cannibalization sensitivity.
+  - [03_advanced_analysis.ipynb](notebooks/03_advanced_analysis.ipynb): Zero-safe store-night break-even, sub-₹296 basket economics, Welch + 2,000-rep bootstrap ITT stats, MDE, and exploratory post-hoc TOST cannibalization sensitivity.
 - **Automated CI (`.github/workflows/ci.yml`):** On every push/PR, GitHub Actions installs Eclipse Temurin JDK 17 + `requirements-etl.txt`, enforces zero runtime `pyspark` imports in UI modules via `scripts/check_repo_hygiene.py`, validates notebooks and secret/PII exclusion, and executes `pytest` completely offline without database credentials.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
