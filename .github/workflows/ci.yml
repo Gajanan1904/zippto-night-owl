@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - quality-upgrade
+      - "fix/**"
   pull_request:
     branches:
       - main
