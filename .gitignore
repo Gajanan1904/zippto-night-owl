@@ -1,0 +1,52 @@
+# Python / Virtualenv
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+*.pgpass
+pgpass.conf
+.streamlit/secrets.toml
+
+# Spark / Hadoop / Java logs & local output
+*.log
+logs/*
+!logs/.gitkeep
+metastore_db/
+derby.log
+spark-warehouse/
+.ipynb_checkpoints/
+
+# Raw customer/order datasets & generated artifacts (excluded from public GitHub)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/gold/*
+!data/gold/.gitkeep
+*.parquet
+*.dump
+*.sql.gz
+*.bak
+*.db
+*.sqlite
+*.sqlite3
+jars/*.jar
+!jars/.gitkeep
+hadoop/
+browser_evidence/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

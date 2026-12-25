@@ -1,0 +1,16 @@
+/* Minimalist executive styling for NIGHT OWL Decision Engine */
+.block-container {
+    padding-top: 1.5rem;
+    padding-bottom: 2rem;
+}
+div[data-testid="stMetric"] {
+    background-color: rgba(30, 41, 59, 0.35);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    padding: 0.75rem 0.85rem;
+    border-radius: 0.6rem;
+}
+div[data-testid="stMetricValue"] {
+    font-size: clamp(1.15rem, 1.5vw, 1.65rem);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
