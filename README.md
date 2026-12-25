@@ -12,7 +12,7 @@ NIGHT OWL evaluates whether late-night grocery delivery (`00:00–04:00 IST`) is
 - **Night Economics (Since Launch `2026-09-28`, `29,343` Night Orders / `16.89%` Share):**
   - Night orders earn **`+₹48.71/order` variable contribution**, but `₹2,060,800` in night dark-store fixed costs (`16` night stores × `56` nights × `₹2,300/night`) produce **`-₹631,513.43` total night contribution** (**`-₹21.52/order`**) vs **`+₹14,030,313.76` (`+₹97.17/order`)** during Day hours.
   - **City Asymmetry:** **Hyderabad** (`-₹52.14/order`) and **Gurugram** (`-₹50.65/order`) drive **`83.8%`** of night losses, while Bengaluru store `SBEN01` is already net profitable (`+₹636.62` net contribution at `46.21` orders/night).
-  - **Habit & Experiment Paradox:** Night customer repeat rate (`≥ 2` orders) is **`85.72%`**. The `free_delivery` ITT experiment (`42,000` assigned users) lifted night orders/user by **`+14.86%`** (`0.7467` vs `0.6501`, Welch `t = 6.39`, `p = 1.66e-10`) without day cannibalization (`p = 0.275`), yet eroded **`-₹255,349`** in variable contribution (`₹27.82` vs `₹40.30/user`) and produced **`33.31%`** negative-margin orders when stacked with promos.
+  - **Habit & Experiment Paradox:** Night customer repeat rate (`≥ 2` orders) is **`85.72%`**. The `free_delivery` ITT experiment (`42,000` assigned users) lifted night orders/user by **`+14.86%`** (`0.7467` vs `0.6501`, Welch `t = 6.39`, `p = 1.66e-10`) with no statistically significant difference in day orders (`+0.0326`, Welch `p = 0.275`, 95% CI `[-0.0260, +0.0912]`, 80%-power MDE `±0.0838` or `±2.45%`; non-significance does not rule out small cannibalization), yet eroded **`-₹255,349`** in variable contribution (`₹27.82` vs `₹40.30/user`) and produced **`33.31%`** negative-margin orders when stacked with promos.
   - **Turnaround Simulation (Modelled):** Combining a reinstated `₹25` delivery fee, consolidation from `16` to `12` night stores, and elimination of promo stacking flips 8-week modelled night contribution from `-₹631,513` to **`+₹315,263`** (`+₹10.74/order`, assuming observed demand retention).
 - **Full Reports:** See [reports/cfo_memo.md](reports/cfo_memo.md), [reports/business_findings.md](reports/business_findings.md), and [reports/data_quality_report.md](reports/data_quality_report.md).
 
@@ -89,6 +89,7 @@ zippto-night-owl/
 ├── powerbi/            # 6-page Power BI setup guide, DAX library & view mapping
 ├── reports/            # Executive CFO memo, business findings, QA audit report
 ├── screenshots/        # Verified screenshots across all 6 Streamlit pages
+├── scripts/            # Static hygiene, UI-import, notebook & privacy CI checks
 ├── sql/                # 01_data_validation.sql .. 04_reporting_views.sql
 ├── src/
 │   ├── ingestion/      # Schema-enforced Bronze CSV/JSON loaders
@@ -170,3 +171,14 @@ For **Power BI Desktop**, connect to PostgreSQL (`reporting.*` views deployed by
    LOG_LEVEL = "INFO"
    ```
 5. Click **Deploy!** (`requirements.txt` installs lean runtime packages automatically while `config/settings.py` reads `st.secrets["DATABASE_URL"]` over TLS).
+
+---
+
+## Outage Resilience, Reproducible Notebooks & CI
+
+- **Neon Primary + Privacy-Safe Outage Fallback:** Live Neon queries are cached for `300s` (`streamlit_app/services/data_service.py`) alongside a `20s` health probe. If Neon is temporarily unavailable or `NIGHT_OWL_FORCE_OFFLINE=true`, the dashboard automatically switches to pre-aggregated metrics in `streamlit_app/data/offline_demo_snapshot.json` (zero customer IDs, order IDs, emails, or credentials), displays an unmistakable **`DEMO / OFFLINE FALLBACK`** banner on every page, and recovers live mode automatically once connectivity returns.
+- **Reproducible Notebooks (`notebooks/`):**
+  - [01_data_exploration.ipynb](notebooks/01_data_exploration.ipynb): Schema overview, mandatory Q1–Q7 metrics, hourly night profitability, and city scorecard.
+  - [02_data_quality.ipynb](notebooks/02_data_quality.ipynb): ETL audit log, UTC/IST boundary verification, deduplication breakdown, FK integrity, and live-vs-snapshot reconciliation.
+  - [03_advanced_analysis.ipynb](notebooks/03_advanced_analysis.ipynb): Zero-safe store-night break-even, sub-₹296 basket economics, Welch + 2,000-rep bootstrap ITT stats, MDE, and post-hoc TOST cannibalization sensitivity.
+- **Automated CI (`.github/workflows/ci.yml`):** On every push/PR, GitHub Actions installs Eclipse Temurin JDK 17 + `requirements-etl.txt`, enforces zero runtime `pyspark` imports in UI modules via `scripts/check_repo_hygiene.py`, validates notebooks and secret/PII exclusion, and executes `pytest` completely offline without database credentials.

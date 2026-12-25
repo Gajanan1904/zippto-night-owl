@@ -17,20 +17,38 @@ PALETTE = {
 
 
 def apply_clean_layout(fig: go.Figure, title: str, height: int = 400) -> go.Figure:
-    """Apply consistent readable styling across all charts."""
+    """Apply consistent readable styling across desktop, tablet, and mobile viewports."""
     fig.update_layout(
-        title=dict(text=title, font=dict(size=16), y=0.97, yanchor="top"),
+        title=dict(text=title, font=dict(size=15), x=0.0, xanchor="left", y=0.97, yanchor="top"),
         height=height,
-        margin=dict(l=20, r=20, t=78, b=20),
-        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0),
+        margin=dict(l=16, r=16, t=56, b=64),
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.22,
+            xanchor="left",
+            x=0.0,
+            title_text="",
+        ),
         hovermode="x unified",
     )
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
     return fig
 
 
 def make_waterfall_chart(waterfall_df: pd.DataFrame, day_part: str) -> go.Figure:
     """Build unit economics contribution waterfall for Night or Day."""
     sub = waterfall_df[waterfall_df["day_part"] == day_part].sort_values("component_order")
+    short_labels = {
+        "Goods Margin (22% of GMV - Discount)": "Goods Margin",
+        "Delivery Fee Revenue": "Delivery Fees",
+        "Rider Payout Cost": "Rider Cost",
+        "Packaging Cost": "Packaging",
+        "Night Store Fixed Cost": "Store Fixed",
+        "Total Contribution": "Net Contrib",
+    }
+    x_labels = [short_labels.get(str(n), str(n)) for n in sub["component_name"]]
     measures = [
         "relative" if name != "Total Contribution" else "total"
         for name in sub["component_name"]
@@ -39,9 +57,18 @@ def make_waterfall_chart(waterfall_df: pd.DataFrame, day_part: str) -> go.Figure
         go.Waterfall(
             orientation="v",
             measure=measures,
-            x=sub["component_name"],
+            x=x_labels,
             y=sub["amount_inr"],
-            text=[f"₹{v:,.0f}" for v in sub["amount_inr"]],
+            text=[
+                f"-₹{abs(v) / 1000:,.0f}k"
+                if v <= -1000
+                else (
+                    f"₹{v / 1000:,.0f}k"
+                    if v >= 1000
+                    else (f"-₹{abs(v):,.0f}" if v < 0 else f"₹{v:,.0f}")
+                )
+                for v in sub["amount_inr"]
+            ],
             textposition="outside",
             increasing=dict(marker=dict(color=PALETTE["positive"])),
             decreasing=dict(marker=dict(color=PALETTE["negative"])),
@@ -54,7 +81,8 @@ def make_waterfall_chart(waterfall_df: pd.DataFrame, day_part: str) -> go.Figure
             ),
         )
     )
-    return apply_clean_layout(fig, f"{day_part} Contribution Waterfall (Since Launch)", height=420)
+    fig.update_yaxes(title_text="Amount (₹)")
+    return apply_clean_layout(fig, f"{day_part} Contribution Waterfall (Since Launch)", height=410)
 
 
 def make_city_comparison_chart(city_df: pd.DataFrame) -> go.Figure:
@@ -69,17 +97,18 @@ def make_city_comparison_chart(city_df: pd.DataFrame) -> go.Figure:
             x=night["city"],
             y=night["contribution_per_order"],
             marker_color=colors,
-            text=[f"₹{v:,.2f}" for v in night["contribution_per_order"]],
+            text=[f"-₹{abs(v):,.2f}" if v < 0 else f"₹{v:,.2f}" for v in night["contribution_per_order"]],
             textposition="outside",
+            showlegend=False,
         )
     )
     fig.add_hline(y=0, line_dash="dash", line_color="#64748B")
     fig.update_yaxes(title_text="Contribution / Order (₹)")
-    return apply_clean_layout(fig, "Night Contribution Margin per Order by City", height=380)
+    return apply_clean_layout(fig, "Night Contribution Margin per Order by City", height=410)
 
 
 def make_hourly_heatmap(matrix_df: pd.DataFrame) -> go.Figure:
-    """Create city × IST hour heatmap of variable contribution or order volume."""
+    """Create city × IST hour heatmap of variable contribution."""
     piv = matrix_df.pivot(index="city", columns="hour_ist", values="variable_contribution")
     fig = px.imshow(
         piv,
@@ -88,11 +117,12 @@ def make_hourly_heatmap(matrix_df: pd.DataFrame) -> go.Figure:
         aspect="auto",
         labels=dict(x="Hour (IST)", y="City", color="Var. Contrib (₹)"),
     )
-    return apply_clean_layout(fig, "City × Hour Night Variable Contribution Heatmap (₹)", height=360)
+    fig.update_xaxes(dtick=1)
+    return apply_clean_layout(fig, "City × Hour Night Variable Contribution Heatmap (₹)", height=380)
 
 
 def make_store_breakeven_chart(store_df: pd.DataFrame) -> go.Figure:
-    """Scatter actual orders/night vs break-even orders/night by store."""
+    """Scatter actual orders/night vs net contribution per order by store."""
     fig = px.scatter(
         store_df,
         x="avg_orders_per_night",
@@ -107,5 +137,11 @@ def make_store_breakeven_chart(store_df: pd.DataFrame) -> go.Figure:
         },
     )
     fig.add_hline(y=0, line_dash="dash", line_color="#64748B")
-    fig.add_vline(x=47.2, line_dash="dot", line_color=PALETTE["warning"], annotation_text="47.2 Break-even")
+    fig.add_vline(
+        x=47.2,
+        line_dash="dot",
+        line_color=PALETTE["warning"],
+        annotation_text="47.2 Break-even",
+        annotation_position="top right",
+    )
     return apply_clean_layout(fig, "Store-Night Scale vs Net Contribution per Order", height=420)
