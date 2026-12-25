@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import sys
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -170,3 +171,64 @@ def test_streamlit_modules_import_cleanly_without_pyspark(monkeypatch: pytest.Mo
     ):
         mod = importlib.import_module(mod_name)
         assert mod is not None
+
+
+def test_warm_cloud_container_stale_sys_modules_recovery(tmp_path: Path) -> None:
+    """Reproduce Streamlit Cloud stale sys.modules git-pull failure and verify app.py recovers cleanly."""
+    import os
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parent.parent
+    probe = f"""
+import ast, importlib, sys, types
+from pathlib import Path
+
+root = Path({str(repo_root)!r})
+sys.path.insert(0, str(root))
+
+# Block PySpark just like Streamlit Cloud runtime
+sys.modules["pyspark"] = None
+
+# Simulate stale pre-merge modules already resident in warm worker sys.modules
+stale_kpis = types.ModuleType("streamlit_app.components.kpis")
+stale_kpis.__file__ = str(root / "streamlit_app" / "components" / "kpis.py")
+stale_data_svc = types.ModuleType("streamlit_app.services.data_service")
+stale_data_svc.__file__ = str(root / "streamlit_app" / "services" / "data_service.py")
+sys.modules["streamlit_app"] = types.ModuleType("streamlit_app")
+sys.modules["streamlit_app.components"] = types.ModuleType("streamlit_app.components")
+sys.modules["streamlit_app.services"] = types.ModuleType("streamlit_app.services")
+sys.modules["streamlit_app.components.kpis"] = stale_kpis
+sys.modules["streamlit_app.services.data_service"] = stale_data_svc
+
+# Confirm stale module lacks render_page_data_source_banner beforehand
+assert not hasattr(sys.modules["streamlit_app.components.kpis"], "render_page_data_source_banner")
+
+# Execute app.py preamble up through imports without calling Streamlit UI server
+src = (root / "streamlit_app" / "app.py").read_text(encoding="utf-8")
+prefix_end = src.index("css_path =")
+# Stub set_page_config & caches for headless verification
+ns = {{"__file__": str(root / "streamlit_app" / "app.py"), "__name__": "__main__"}}
+exec(compile(src[:prefix_end], str(root / "streamlit_app" / "app.py"), "exec"), ns)
+
+assert ns["_stale_modules_refreshed"] is True
+assert callable(ns["render_page_data_source_banner"])
+assert callable(ns["resolve_warehouse_mode"])
+ns["_record_project_module_stamps"](root)
+
+# Second rerun must NOT unnecessarily purge caches or modules
+exec(compile(src[:prefix_end], str(root / "streamlit_app" / "app.py"), "exec"), ns)
+assert ns["_stale_modules_refreshed"] is False
+print("WARM_RECOVERY_OK")
+"""
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    proc = subprocess.run(
+        [sys.executable, "-B", "-c", probe],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "WARM_RECOVERY_OK" in proc.stdout
+
