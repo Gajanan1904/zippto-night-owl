@@ -265,7 +265,10 @@ def compute_mandatory_questions_from_db(
         MandatoryQuestionResult(
             question_id="Q6",
             title="Contribution Margin per Order (Night vs Day)",
-            result_summary=f"Night ₹{n_cm:,.2f}/order vs Day ₹{d_cm:,.2f}/order",
+            result_summary=(
+                f"Night {'-' if n_cm < 0 else ''}₹{abs(n_cm):,.2f}/order "
+                f"vs Day {'+' if d_cm > 0 else ('-' if d_cm < 0 else '')}₹{abs(d_cm):,.2f}/order"
+            ),
             data=q6_df,
             spark_reconciled=q6_match,
             validation_note="Includes 896 night store-nights (₹2,060,800) exclusively in Night totals",
@@ -299,11 +302,12 @@ def compute_mandatory_questions_from_db(
         if pq_cp is not None
         else False
     )
+    worst_cm = float(worst["contribution_per_order"])
     results.append(
         MandatoryQuestionResult(
             question_id="Q7",
             title="Worst City for Night Contribution Margin per Order",
-            result_summary=f"{worst['city']}: ₹{float(worst['contribution_per_order']):,.2f}/order",
+            result_summary=f"{worst['city']}: {'-' if worst_cm < 0 else ''}₹{abs(worst_cm):,.2f}/order",
             data=q7_df,
             spark_reconciled=q7_match,
             validation_note="All 4 cities ranked by night contribution per delivered order",

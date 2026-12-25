@@ -97,9 +97,9 @@ def generate_evidence_based_recommendations(engine: Engine) -> list[BusinessReco
             title="Consolidate Night Dark-Store Footprint in Hyderabad & Gurugram",
             target_scope="Store Operations (Hyderabad & Gurugram)",
             problem_evidence=(
-                f"Hyderabad (₹{night_cities.loc['Hyderabad', 'total_contribution']:,.0f}) and "
-                f"Gurugram (₹{night_cities.loc['Gurugram', 'total_contribution']:,.0f}) generate "
-                f"{hyd_gur_share:.1f}% of Ziptto's total night contribution loss (₹{total_night_contrib:,.0f}), "
+                f"Hyderabad (-₹{abs(float(night_cities.loc['Hyderabad', 'total_contribution'])):,.0f}) and "
+                f"Gurugram (-₹{abs(float(night_cities.loc['Gurugram', 'total_contribution'])):,.0f}) generate "
+                f"{hyd_gur_share:.1f}% of Ziptto's total night contribution loss (-₹{abs(total_night_contrib):,.0f}), "
                 f"because 8 stores operate at just 22–24 orders/night vs ~46–50 break-even."
             ),
             recommended_action=(

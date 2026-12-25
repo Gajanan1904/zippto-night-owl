@@ -1,0 +1,66 @@
+name: NIGHT OWL CI
+
+on:
+  push:
+    branches:
+      - main
+      - quality-upgrade
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  verify:
+    name: Static Checks, Financial Audits & Pytest Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up Eclipse Temurin JDK 17 (for local-mode PySpark tests)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install runtime & ETL test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-etl.txt
+
+      - name: Run repository hygiene, AST/syntax, PySpark-free UI, notebook & privacy scan
+        run: |
+          python -B scripts/check_repo_hygiene.py
+
+      - name: Verify Streamlit modules import without PySpark or live DB credentials
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          NIGHT_OWL_FORCE_OFFLINE: "true"
+        run: |
+          python -B -c "
+          import sys
+          sys.modules['pyspark'] = None
+          from src.analytics import experiment_analysis
+          from streamlit_app.services import offline_fallback, data_service
+          from streamlit_app.components import kpis, charts
+          mode, msg = data_service.resolve_warehouse_mode()
+          assert mode == 'offline', f'Expected offline mode, got {mode}: {msg}'
+          snap = offline_fallback.offline_executive_kpis()
+          assert len(snap) == 2
+          print('Cloud-runtime smoke check passed (PySpark blocked, offline fallback active).')
+          "
+
+      - name: Run pytest suite (zero database secrets required)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          NIGHT_OWL_FORCE_OFFLINE: "true"
+          SPARK_MASTER: "local[2]"
+        run: |
+          pytest -v -p no:cacheprovider

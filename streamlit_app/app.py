@@ -12,7 +12,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from streamlit_app.services.data_service import check_db_health  # noqa: E402
+from streamlit_app.components.kpis import render_page_data_source_banner  # noqa: E402
+from streamlit_app.services.data_service import resolve_warehouse_mode  # noqa: E402
 
 st.set_page_config(
     page_title="NIGHT OWL | Ziptto Operations & Profitability Engine",
@@ -25,24 +26,29 @@ css_path = Path(__file__).resolve().parent / "assets" / "style.css"
 if css_path.exists():
     st.markdown(f"<style>{css_path.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
 
+if "night_owl_runtime_offline" in st.session_state:
+    # Re-probe live availability cleanly on explicit page reload / rerun
+    st.session_state.pop("night_owl_runtime_offline", None)
+
+mode, mode_msg = resolve_warehouse_mode()
+
 with st.sidebar:
     st.title("🦉 NIGHT OWL")
     st.caption("Ziptto Night Operations Intelligence & Profitability Decision Engine")
-    db_ok, db_msg = check_db_health()
-    if db_ok:
-        st.success(db_msg)
+    if mode == "live":
+        st.success(mode_msg)
     else:
-        st.error(db_msg)
-        st.info(
-            "Verify PostgreSQL is running, configure `.env`, and execute `python run_pipeline.py`."
+        st.warning(mode_msg)
+        st.caption(
+            "Fallback uses verified aggregate views only (no raw orders, customer PII, or credentials)."
         )
-    if st.button("Refresh Cached Metrics", width="stretch"):
+    btn_label = "Retry Live Neon Connection" if mode == "offline" else "Refresh Cached Metrics"
+    if st.button(btn_label, width="stretch"):
         st.cache_data.clear()
+        st.session_state.pop("night_owl_runtime_offline", None)
         st.rerun()
 
-if not db_ok:
-    st.error("PostgreSQL warehouse connection is required to display live analytical views.")
-    st.stop()
+render_page_data_source_banner(mode, mode_msg if mode == "offline" else "")
 
 pages = {
     "Executive Intelligence": [

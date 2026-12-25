@@ -7,7 +7,7 @@ import streamlit as st
 
 from streamlit_app.components.charts import PALETTE, apply_clean_layout
 from streamlit_app.components.kpis import format_inr, render_kpi_badge
-from streamlit_app.services.data_service import load_city_scorecard
+from streamlit_app.services.data_service import load_city_scorecard, resolve_warehouse_mode
 from streamlit_app.services.simulator_service import (
     ScenarioAssumptions,
     build_baseline_from_city_row,
@@ -20,23 +20,33 @@ st.markdown(
     "**Simulated estimates strictly reflect user-specified assumptions and do not imply automatic demand elasticity.**"
 )
 
+mode, _ = resolve_warehouse_mode()
 city_df = load_city_scorecard()
 scope_options = ["All Cities", "Bengaluru", "Mumbai", "Gurugram", "Hyderabad"]
 selected_scope = st.selectbox("1. Select Operating Scope", options=scope_options)
 
 baseline = build_baseline_from_city_row(city_df, selected_scope=selected_scope)
 
-# Quick CFO Preset Scenarios
-preset = st.radio(
-    "Load Preset Scenario (or customize sliders below)",
-    options=[
-        "Current Observed Baseline",
-        "Reinstate ₹25 Delivery Fee (Volume Held Fixed)",
-        "Consolidate HYD & GUR to 2 Night Stores Each (-4 Stores, Volume Fixed)",
-        "Combined CFO Turnaround (₹25 Fee + 12 Night Stores + Zero Promo Stacking)",
-    ],
-    horizontal=False,
-)
+if "sim_reset_nonce" not in st.session_state:
+    st.session_state["sim_reset_nonce"] = 0
+
+ctrl_l, ctrl_r = st.columns([3.5, 1])
+with ctrl_l:
+    preset = st.radio(
+        "Load Preset Scenario (or customize sliders below)",
+        options=[
+            "Current Observed Baseline",
+            "Reinstate ₹25 Delivery Fee (Volume Held Fixed)",
+            "Consolidate HYD & GUR to 2 Night Stores Each (-4 Stores, Volume Fixed)",
+            "Combined CFO Turnaround (₹25 Fee + 12 Night Stores + Zero Promo Stacking)",
+        ],
+        horizontal=False,
+    )
+with ctrl_r:
+    st.write("")
+    if st.button("Reset Sliders to Preset", width="stretch"):
+        st.session_state["sim_reset_nonce"] += 1
+        st.rerun()
 
 default_fee = baseline.avg_delivery_fee
 default_disc = baseline.avg_discount
@@ -44,7 +54,6 @@ default_rider = baseline.rider_cost_per_order
 default_pkg = baseline.packaging_cost_per_order
 default_store_cost = baseline.night_store_cost_per_night
 default_stores = baseline.active_stores
-default_orders = baseline.orders
 default_aov = baseline.aov
 
 if preset == "Reinstate ₹25 Delivery Fee (Volume Held Fixed)":
@@ -63,12 +72,12 @@ elif preset == "Combined CFO Turnaround (₹25 Fee + 12 Night Stores + Zero Prom
         default_stores = 2
 
 st.divider()
-col_inputs, col_results = st.columns([1.1, 1.4])
+col_inputs, col_results = st.columns([1.0, 1.45])
 
 with col_inputs:
     render_kpi_badge("assumed", "USER-DEFINED ASSUMPTIONS")
     st.subheader("Operational & Pricing Levers")
-    p_key = f"{selected_scope}_{preset}"
+    p_key = f"{selected_scope}_{preset}_{st.session_state['sim_reset_nonce']}"
 
     fee_input = st.slider(
         "Average Delivery Fee (₹ / order)",
@@ -172,23 +181,33 @@ sim = simulate_scenario(baseline, assumptions)
 with col_results:
     b_col, m_col = st.columns(2)
     with b_col:
-        render_kpi_badge("observed", "OBSERVED HISTORICAL BASELINE")
+        render_kpi_badge(
+            "offline" if mode == "offline" else "observed",
+            "OFFLINE AGGREGATE BASELINE" if mode == "offline" else "OBSERVED HISTORICAL BASELINE",
+        )
     with m_col:
         render_kpi_badge("modelled", "MODELLED ESTIMATE")
 
     st.subheader(f"Simulation Results — {selected_scope} (8 Weeks / 56 Nights)")
 
-    r1, r2, r3, r4 = st.columns(4)
-    r1.metric("Baseline Contribution", format_inr(sim.baseline.total_contribution), f"₹{sim.baseline.contribution_per_order:,.2f} / order")
+    # 2x2 grid guarantees zero label/number truncation at all desktop, tablet, and mobile widths
+    r1, r2 = st.columns(2)
+    r1.metric(
+        "Baseline Contribution",
+        format_inr(sim.baseline.total_contribution),
+        f"{format_inr(sim.baseline.contribution_per_order, 2)} / order",
+    )
     r2.metric(
         "Simulated Contribution",
         format_inr(sim.simulated.total_contribution),
         f"{format_inr(sim.delta_contribution)} vs baseline",
     )
+
+    r3, r4 = st.columns(2)
     r3.metric(
         "Simulated Contrib / Order",
-        f"₹{sim.simulated.contribution_per_order:,.2f}",
-        f"{sim.delta_contribution_per_order:+.2f} / order",
+        format_inr(sim.simulated.contribution_per_order, 2),
+        f"{format_inr(sim.delta_contribution_per_order, 2)} / order vs baseline",
     )
     be_sn = sim.simulated.breakeven_orders_per_store_night
     be_tot = sim.simulated.breakeven_orders_total
@@ -227,9 +246,21 @@ with col_results:
     )
     fig_cmp.add_hline(y=0, line_dash="dash", line_color="#64748B")
     fig_cmp.update_layout(barmode="group")
-    st.plotly_chart(apply_clean_layout(fig_cmp, "Observed Baseline vs. Modelled Scenario (₹)", 360), width="stretch")
+    fig_cmp.update_yaxes(title_text="Amount (₹)")
+    st.plotly_chart(apply_clean_layout(fig_cmp, "Observed Baseline vs. Modelled Scenario (₹)", 390), width="stretch")
 
-    st.dataframe(sim.breakdown_df, width="stretch", hide_index=True)
+    st.dataframe(
+        sim.breakdown_df,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "Line Item": st.column_config.TextColumn("Line Item"),
+            "Baseline (Observed 8w)": st.column_config.NumberColumn("Baseline (Observed, ₹)", format="%,.2f"),
+            "Simulated (Modelled 8w)": st.column_config.NumberColumn("Simulated (Modelled, ₹)", format="%,.2f"),
+            "Variance (Simulated - Baseline)": st.column_config.NumberColumn("Variance (₹)", format="%,.2f"),
+            "Variance (%)": st.column_config.NumberColumn("Variance %", format="%.2f%%"),
+        },
+    )
 
     st.caption(
         "Governance Notice: Observed baseline reflects audited historical transactions (2026-09-28 to 2026-11-22). "

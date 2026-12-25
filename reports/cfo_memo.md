@@ -16,7 +16,7 @@ Across the 8 weeks since launch (`2026-09-28` to `2026-11-22`, `29,343` delivere
 
 However, the CFO's concern ("night burns cash") and Growth's thesis ("night builds sticky habits") are **both supported by the data**:
 - **Night orders are already variable-margin positive (`+₹48.71/order`)** after paying the higher `₹58` night rider payout and `₹7` packaging.
-- **Customer habit retention is exceptional:** **`85.72%`** of night-active customers (`7,687 / 8,968`) placed 2+ night orders in 8 weeks, with zero cannibalization of day orders (`p = 0.275`).
+- **Customer habit retention is exceptional:** **`85.72%`** of night-active customers (`7,687 / 8,968`) placed 2+ night orders in 8 weeks, and no statistically significant day-order cannibalization was detected (`+0.0326` day orders/user, `p = 0.275`, 95% CI `[-0.0260, +0.0912]`, 80%-power MDE `±0.0838` orders/user; while non-significance does not prove zero effect, the CI rules out material negative spillover beyond `-0.026` orders/user).
 - **Two reversible management choices — not structural unit infeasibility — caused the entire `-₹631,513` deficit.**
 
 ---

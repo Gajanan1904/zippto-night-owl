@@ -14,10 +14,15 @@ from streamlit_app.services.data_service import (
     load_executive_kpis,
     load_mandatory_questions,
     load_waterfall_data,
+    resolve_warehouse_mode,
 )
 
 st.title("Executive Overview: Is Night Delivery Sustainable?")
-render_kpi_badge("observed", "OBSERVED HISTORICAL DATA (WEEKS 1–16 & LAUNCH WEEKS 9–16)")
+mode, _ = resolve_warehouse_mode()
+if mode == "offline":
+    render_kpi_badge("offline", "AGGREGATE OFFLINE DEMO SNAPSHOT (WEEKS 1–16 & 9–16)")
+else:
+    render_kpi_badge("observed", "OBSERVED HISTORICAL DATA (WEEKS 1–16 & LAUNCH WEEKS 9–16)")
 st.markdown(
     "Validated directly against PostgreSQL analytical views (`reporting.v_executive_kpis`) "
     "with Spark Gold Parquet reconciliation."
@@ -34,32 +39,38 @@ day_row = kpis_df[kpis_df["day_part"] == "Day"].iloc[0]
 q1_val = int(mq_list[0].data.iloc[0]["total_delivered_orders"])
 q3_share = float(mq_list[2].data.iloc[0]["night_order_share_pct"])
 q8_repeat = float(mq_list[7].data.iloc[0]["night_repeat_rate_pct"])
-q12_lift = float(mq_list[11].data.loc[mq_list[11].data["experiment_group"] == "free_delivery", "lift_orders_per_user_pct"].iloc[0])
+q12_lift = float(
+    mq_list[11]
+    .data.loc[mq_list[11].data["experiment_group"] == "free_delivery", "lift_orders_per_user_pct"]
+    .iloc[0]
+)
 q7_worst = mq_list[6].data.iloc[0]
 
-# Top Executive KPI Row
-c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric("Total Delivered Orders (16w)", f"{q1_val:,}")
-c2.metric("Night Order Share (Since Launch)", f"{q3_share:.2f}%", f"{int(night_row['delivered_orders']):,} night orders")
-c3.metric("Night Gross GMV", format_inr(float(night_row["gross_gmv"])), f"Net: {format_inr(float(night_row['net_gmv']))}")
+# Balanced 4 + 4 + 2 responsive KPI layout (prevents truncation on 1366px, tablet, and mobile)
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Delivered Orders (16w)", f"{q1_val:,}")
+c2.metric("Night Order Share (8w)", f"{q3_share:.2f}%", f"{int(night_row['delivered_orders']):,} night orders")
+c3.metric("Night Gross GMV", format_inr(float(night_row["gross_gmv"])), f"Net: {format_inr(float(night_row['net_gmv']))}", delta_color="off")
 c4.metric(
-    "Night Total Contribution",
+    "Night Contribution",
     format_inr(float(night_row["total_contribution"])),
-    f"₹{float(night_row['contribution_per_order']):,.2f} / order",
+    f"{format_inr(float(night_row['contribution_per_order']), 2)} / order",
     delta_color="normal",
 )
-c5.metric(
-    "Day Total Contribution",
-    format_inr(float(day_row["total_contribution"])),
-    f"₹{float(day_row['contribution_per_order']):,.2f} / order",
-)
 
-c6, c7, c8, c9, c10 = st.columns(5)
-c6.metric("Night AOV vs Day AOV", f"₹{float(night_row['aov']):,.2f}", f"Day: ₹{float(day_row['aov']):,.2f}", delta_color="off")
-c7.metric("Night On-Time % (15m SLA)", f"{float(night_row['on_time_pct']):.2f}%", f"Day (10m): {float(day_row['on_time_pct']):.2f}%")
-c8.metric("Night Refund Rate", f"{float(night_row['refund_rate_pct']):.2f}%", f"Day: {float(day_row['refund_rate_pct']):.2f}%", delta_color="inverse")
-c9.metric("Night Repeat Rate (≥2 orders)", f"{q8_repeat:.2f}%", "Habitual repeat cohort")
-c10.metric("Free-Delivery Lift (ITT)", f"+{q12_lift:.2f}%", "Orders / assigned user")
+c5, c6, c7, c8 = st.columns(4)
+c5.metric(
+    "Day Contribution",
+    format_inr(float(day_row["total_contribution"]), signed=True),
+    f"{format_inr(float(day_row['contribution_per_order']), 2, signed=True)} / order",
+)
+c6.metric("Night AOV vs Day", format_inr(float(night_row["aov"]), 2), f"Day: {format_inr(float(day_row['aov']), 2)}", delta_color="off")
+c7.metric("Night On-Time (15m)", f"{float(night_row['on_time_pct']):.2f}%", f"Day (10m): {float(day_row['on_time_pct']):.2f}%")
+c8.metric("Night Refund Rate", f"{float(night_row['refund_rate_pct']):.2f}%", f"Day: {float(day_row['refund_rate_pct']):.2f}%", delta_color="off")
+
+c9, c10 = st.columns(2)
+c9.metric("Night Repeat Rate (≥2 orders)", f"{q8_repeat:.2f}%", "Among night-active customers since launch", delta_color="off")
+c10.metric("Free-Delivery Lift (ITT)", f"+{q12_lift:.2f}%", "Orders / assigned user (42,000-user base)")
 
 # Grounded AI / Deterministic Narrative Brief
 settings = get_settings()
@@ -91,11 +102,7 @@ display_df = kpis_df[
     [
         "day_part",
         "delivered_orders",
-        "gross_gmv",
-        "refunded_gmv",
         "net_gmv",
-        "total_discounts",
-        "total_delivery_fees",
         "net_revenue",
         "rider_cost",
         "packaging_cost",
@@ -107,7 +114,40 @@ display_df = kpis_df[
         "refund_rate_pct",
     ]
 ].copy()
-st.dataframe(display_df, width="stretch", hide_index=True)
+st.dataframe(
+    display_df,
+    width="stretch",
+    hide_index=True,
+    column_config={
+        "day_part": st.column_config.TextColumn("Window"),
+        "delivered_orders": st.column_config.NumberColumn("Orders", format="%d"),
+        "net_gmv": st.column_config.NumberColumn("Net GMV (₹)", format="%,.0f"),
+        "net_revenue": st.column_config.NumberColumn("Net Revenue (₹)", format="%,.0f"),
+        "rider_cost": st.column_config.NumberColumn("Rider Cost (₹)", format="%,.0f"),
+        "packaging_cost": st.column_config.NumberColumn("Packaging (₹)", format="%,.0f"),
+        "variable_contribution": st.column_config.NumberColumn("Var. Contrib (₹)", format="%,.0f"),
+        "night_store_fixed_cost": st.column_config.NumberColumn("Store Fixed (₹)", format="%,.0f"),
+        "total_contribution": st.column_config.NumberColumn("Total Contrib (₹)", format="%,.2f"),
+        "contribution_per_order": st.column_config.NumberColumn("Contrib / Order (₹)", format="%,.2f"),
+        "on_time_pct": st.column_config.NumberColumn("On-Time %", format="%.2f%%"),
+        "refund_rate_pct": st.column_config.NumberColumn("Refund %", format="%.2f%%"),
+    },
+)
+
+with st.expander("Full Gross, Discount & Delivery Fee Revenue Details"):
+    st.dataframe(
+        kpis_df[["day_part", "gross_gmv", "refunded_gmv", "total_discounts", "total_delivery_fees", "gross_margin_revenue"]],
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "day_part": "Window",
+            "gross_gmv": st.column_config.NumberColumn("Gross GMV (₹)", format="₹%,.2f"),
+            "refunded_gmv": st.column_config.NumberColumn("Refunded GMV (₹)", format="₹%,.2f"),
+            "total_discounts": st.column_config.NumberColumn("Discounts (₹)", format="₹%,.2f"),
+            "total_delivery_fees": st.column_config.NumberColumn("Delivery Fees (₹)", format="₹%,.2f"),
+            "gross_margin_revenue": st.column_config.NumberColumn("22% Margin (₹)", format="₹%,.2f"),
+        },
+    )
 
 st.subheader("Twelve Mandatory Business Questions (Reconciled Summary)")
 parquet_present = (settings.gold_data_dir / "order_profitability").exists()
@@ -117,9 +157,9 @@ summary_rows = [
         "Metric": mq.title,
         "Verified Answer": mq.result_summary,
         "Validation Status": (
-            "PASS (Spark+PG)"
-            if mq.spark_reconciled
-            else ("PASS (PG/Neon Live)" if not parquet_present else "CHECK")
+            "OFFLINE (Aggregate Snapshot)"
+            if mode == "offline"
+            else ("PASS (Spark+PG)" if mq.spark_reconciled else ("PASS (PG/Neon Live)" if not parquet_present else "CHECK"))
         ),
         "Validation Note": mq.validation_note,
     }

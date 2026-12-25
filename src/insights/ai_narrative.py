@@ -26,13 +26,18 @@ def generate_grounded_executive_brief(
     worst_city = str(verified_metrics.get("worst_city", "Hyderabad"))
     worst_city_cpo = float(verified_metrics.get("worst_city_cpo", 0.0))
 
+    def _fmt(v: float, signed: bool = False) -> str:
+        if v < 0:
+            return f"-₹{abs(v):,.2f}"
+        return f"{'+' if (signed and v > 0) else ''}₹{v:,.2f}"
+
     deterministic_brief = (
         f"**Verified Executive Brief (Database-Grounded):** Night operations currently represent "
-        f"**{night_share:.2f}%** of post-launch delivered orders and generated **₹{night_contrib:,.2f}** "
-        f"in total contribution (**₹{night_cpo:,.2f}/order**, compared with **+₹{day_cpo:,.2f}/order** by day). "
-        f"Every night order is variable-margin positive on average (**+₹{verified_metrics.get('night_var_cpo', 0.0):,.2f}/order**), "
+        f"**{night_share:.2f}%** of post-launch delivered orders and generated **{_fmt(night_contrib)}** "
+        f"in total contribution (**{_fmt(night_cpo)}/order**, compared with **{_fmt(day_cpo, signed=True)}/order** by day). "
+        f"Every night order is variable-margin positive on average (**{_fmt(float(verified_metrics.get('night_var_cpo', 0.0)), signed=True)}/order**), "
         f"meaning losses stem from two solvable structural choices: (1) under-utilized night stores in "
-        f"**{worst_city}** (**₹{worst_city_cpo:,.2f}/order**) and Gurugram driving over 83% of the deficit, and "
+        f"**{worst_city}** (**{_fmt(worst_city_cpo)}/order**) and Gurugram driving over 83% of the deficit, and "
         f"(2) unconditional free delivery, which lifted order frequency by **+{lift_pct:.2f}%** while reducing "
         f"variable contribution per assigned user."
     )
