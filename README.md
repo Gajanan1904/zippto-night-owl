@@ -32,6 +32,10 @@ NIGHT OWL evaluates whether late-night grocery delivery (`00:00–04:00 IST`) is
 |---|---|
 | ![Customers & Experiment](screenshots/04_customer_experiment.png) | ![Recommendations & Audit](screenshots/06_recommendations_audit.png) |
 
+| NIGHT OWL AI Analyst (`gemini-helium`) | |
+|---|---|
+| ![AI Analyst](screenshots/07_ai_analyst.png) | |
+
 ---
 
 ## Architecture & Data Flow
@@ -97,6 +101,7 @@ zippto-night-owl/
 │   ├── transformations/# Feature engineering, unit economics, store-nights, ITT
 │   ├── database/       # DDL schema, migrations, Neon COPY migration & loader
 │   ├── analytics/      # 12 mandatory questions, hourly/city/store/customer/ITT & validation
+│   ├── ai/             # Gemini Helium / OpenAI allowlisted tools, guardrails & REST analyst
 │   ├── insights/       # Automated discovery, recommendations & grounded brief helper
 │   └── utils/          # Constants & Spark session helpers
 ├── streamlit_app/      # Modular st.navigation app + views/ + components/ + services/
@@ -167,10 +172,27 @@ For **Power BI Desktop**, connect to PostgreSQL (`reporting.*` views deployed by
 4. Open **Advanced settings** -> **Secrets** and paste your Neon connection string in TOML format (never commit secrets to Git):
    ```toml
    DATABASE_URL = "postgresql://<NEON_USER>:<NEON_PASSWORD>@<NEON_ENDPOINT_HOST>/<DB_NAME>?sslmode=require"
+   ENABLE_AI_ANALYST = "true"
+   AI_PROVIDER = "gemini"
+   GEMINI_MODEL = "gemini-helium"
+   GEMINI_API_KEY = "<YOUR_GEMINI_API_KEY>"
    ENABLE_AI_NARRATIVE = "false"
    LOG_LEVEL = "INFO"
    ```
-5. Click **Deploy!** (`requirements.txt` installs lean runtime packages automatically while `config/settings.py` reads `st.secrets["DATABASE_URL"]` over TLS).
+5. Click **Deploy!** (`requirements.txt` installs lean runtime packages automatically while `config/settings.py` reads both database and AI credentials safely from `st.secrets` or `.env`).
+
+---
+
+## NIGHT OWL AI Analyst & Responsible AI
+
+NIGHT OWL includes a grounded conversational BI assistant ([07_ai_analyst.py](streamlit_app/views/07_ai_analyst.py)) under **Decision Engine → AI Analyst**, built strictly with Python stdlib HTTPS (`urllib.request`) so [requirements.txt](requirements.txt) requires zero extra dependencies.
+
+- **Model Choice & Configuration:** Defaults to **Google Gemini Helium** (`AI_PROVIDER=gemini`, `GEMINI_MODEL=gemini-helium`, `ENABLE_AI_ANALYST=true`) via Google AI Studio / Gemini Developer API (`v1beta/models/gemini-helium:generateContent` with `x-goog-api-key` header and structured JSON synthesis), with optional OpenAI support (`AI_PROVIDER=openai`, `OPENAI_MODEL=gpt-4o-mini`).
+- **9 Read-Only Allowlisted Analytical Tools ([tools.py](src/ai/tools.py)):** The LLM never writes or executes arbitrary SQL and never receives DB credentials. Every analytical query runs through validated wrappers over Neon PostgreSQL (`live_postgresql`) or the privacy-safe aggregate snapshot (`offline_aggregate_snapshot`), covering executive KPIs (`Q1–Q12`), cities, hourly operations, store-night break-even, aggregate customer cohorts, ITT experiment inference (Welch + 2,000-rep bootstrap + MDE + exploratory TOST), negative-margin/refund diagnostics, P0–P2 recommendations, and the deterministic Scenario Simulator.
+- **Guardrails & Outage Honesty ([guardrails.py](src/ai/guardrails.py) & [provider.py](src/ai/provider.py)):**
+  - **Pre-flight privacy & SQL blocks:** Automatically refuses PII (`customer_id`, email, order ID lists) and raw SQL/credential probes before calling any provider.
+  - **Zero fabricated answers:** If `GEMINI_API_KEY` is missing, `ENABLE_AI_ANALYST=false`, or the API returns HTTP `429`/network errors, the page displays an explicit **`AI Provider Unavailable`** status card alongside a working **Deterministic Tool Inspector** so verified figures remain inspectable without synthetic AI text.
+  - **Epistemic & statistical discipline:** Separates `OBSERVED HISTORICAL`, `EXPERIMENT ITT`, `MODELLED ESTIMATE`, and `DATA GAP` badges; preserves non-equivalence warnings (`p = 0.275` on day orders does **not** prove zero cannibalization); and explicitly notes fixed-volume simulator assumptions and missing dataset fields (SKUs, weather, competitor pricing, store coordinates).
 
 ---
 
