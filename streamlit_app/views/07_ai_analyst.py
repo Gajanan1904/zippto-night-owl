@@ -163,7 +163,7 @@ if user_prompt:
         history_pairs.append({"role": "assistant", "content": r.answer_markdown})
 
     analyst = NightOwlAIAnalyst(settings=settings)
-    with st.spinner("Validating governance rules and querying allowlisted NIGHT OWL analytics..."):
+    with st.spinner("Validating governance rules, querying Live Neon / warehouse tools, and awaiting Gemini Helium reasoning..."):
         try:
             turn_result = analyst.ask(user_prompt, history=history_pairs)
             st.session_state["ai_runtime_outage_msg"] = ""

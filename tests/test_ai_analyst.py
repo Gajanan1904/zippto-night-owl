@@ -381,3 +381,48 @@ def test_provider_outages_never_fabricate_ai_answers(monkeypatch: pytest.MonkeyP
     with pytest.raises(AIProviderUnavailableError) as exc_net:
         NightOwlAIAnalyst(settings=_make_ai_settings(), transport=timeout_transport).ask("Which city should be prioritised?")
     assert _MOCK_GEMINI_KEY not in exc_net.value.user_message
+
+
+def test_transient_503_retries_while_429_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Confirm transient 503 spikes retry politely up to 2 times while HTTP 429 fails fast without retrying."""
+    monkeypatch.setattr("src.ai.provider.time.sleep", lambda _sec: None)
+
+    class _FakeResp:
+        def __init__(self, payload: dict[str, Any]) -> None:
+            self._payload = json.dumps(payload).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._payload
+
+        def __enter__(self) -> "_FakeResp":
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            return None
+
+    attempts_503 = 0
+
+    def flaky_503_then_ok(req: Any, timeout: int = 180) -> Any:
+        nonlocal attempts_503
+        attempts_503 += 1
+        if attempts_503 < 3:
+            raise urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, BytesIO(b"high demand"))
+        return _FakeResp({"ok": True})
+
+    monkeypatch.setattr("urllib.request.urlopen", flaky_503_then_ok)
+    res = default_http_post_json("https://example.invalid/test", {"x-goog-api-key": _MOCK_GEMINI_KEY}, {})
+    assert res == {"ok": True}
+    assert attempts_503 == 3
+
+    attempts_429 = 0
+
+    def strict_429(req: Any, timeout: int = 180) -> Any:
+        nonlocal attempts_429
+        attempts_429 += 1
+        raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, BytesIO(b"quota"))
+
+    monkeypatch.setattr("urllib.request.urlopen", strict_429)
+    with pytest.raises(AIProviderUnavailableError) as exc:
+        default_http_post_json("https://example.invalid/test", {"x-goog-api-key": _MOCK_GEMINI_KEY}, {})
+    assert exc.value.reason_code == "quota_exhausted"
+    assert attempts_429 == 1

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import socket
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -22,7 +23,7 @@ TransportFn = Callable[[str, dict[str, str], dict[str, Any], int], dict[str, Any
 SYSTEM_INSTRUCTION = """You are NIGHT OWL AI Analyst, a senior grocery delivery analytics engineer and CFO advisor for Ziptto.
 
 MANDATORY ACCURACY & GOVERNANCE RULES:
-1. Ground EVERY quantitative answer in verified NIGHT OWL tool outputs. Call relevant analytical tools before quoting numbers.
+1. Ground EVERY quantitative answer in verified NIGHT OWL tool outputs. Call only the 1-3 most relevant analytical tools needed for the user's question before quoting numbers.
 2. NEVER invent financial metrics, percentages, p-values, confidence intervals, store counts, or external benchmarks.
 3. NEVER propose or execute raw SQL, and NEVER mention or fabricate individual customer IDs, order IDs, emails, or PII.
 4. Explicitly distinguish epistemic categories:
@@ -102,67 +103,83 @@ def default_http_post_json(
     url: str,
     headers: dict[str, str],
     payload: dict[str, Any],
-    timeout: int = 45,
+    timeout: int = 180,
 ) -> dict[str, Any]:
-    """Send HTTPS JSON POST request via Python stdlib without external SDK bloat."""
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
-            return json.loads(raw)
-    except urllib.error.HTTPError as exc:
-        body_snippet = ""
+    """Send HTTPS JSON POST request via Python stdlib with polite transient 502/503/504 backoff."""
+    req_bytes = json.dumps(payload).encode("utf-8")
+    transient_codes = {502, 503, 504}
+    for attempt in range(3):
+        req = urllib.request.Request(
+            url,
+            data=req_bytes,
+            headers=headers,
+            method="POST",
+        )
         try:
-            body_snippet = exc.read().decode("utf-8", errors="ignore")[:300]
-        except Exception:  # noqa: BLE001
-            pass
-        code = int(exc.code)
-        if code == 429:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8")
+                return json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            body_snippet = ""
+            try:
+                body_snippet = exc.read().decode("utf-8", errors="ignore")[:300]
+            except Exception:  # noqa: BLE001
+                pass
+            code = int(exc.code)
+            if code in transient_codes and attempt < 2:
+                time.sleep(2.0 * (2**attempt))
+                continue
+            if code == 429:
+                raise AIProviderUnavailableError(
+                    "quota_exhausted",
+                    "http",
+                    "",
+                    "AI provider rate limit or quota exhausted (HTTP 429). Please retry later or verify quota limits.",
+                ) from exc
+            if code in (401, 403):
+                raise AIProviderUnavailableError(
+                    "auth_failed",
+                    "http",
+                    "",
+                    "AI provider rejected authentication credentials (HTTP 401/403). Check local .env or Streamlit Cloud Secrets.",
+                ) from exc
+            if code == 404:
+                raise AIProviderUnavailableError(
+                    "model_not_found",
+                    "http",
+                    "",
+                    f"Configured AI model endpoint returned HTTP 404. {sanitize_secret_strings(body_snippet)}".strip(),
+                ) from exc
             raise AIProviderUnavailableError(
-                "quota_exhausted",
+                "http_error",
                 "http",
                 "",
-                "AI provider rate limit or quota exhausted (HTTP 429). Please retry later or verify quota limits.",
+                f"AI provider returned HTTP {code}. {sanitize_secret_strings(body_snippet)}".strip(),
             ) from exc
-        if code in (401, 403):
+        except (urllib.error.URLError, TimeoutError, socket.timeout) as exc:
+            if attempt < 1:
+                time.sleep(2.0)
+                continue
             raise AIProviderUnavailableError(
-                "auth_failed",
+                "network_unavailable",
                 "http",
                 "",
-                "AI provider rejected authentication credentials (HTTP 401/403). Check local .env or Streamlit Cloud Secrets.",
+                f"Unable to reach AI provider ({type(exc).__name__}). Verify internet connectivity and retry.",
             ) from exc
-        if code == 404:
+        except json.JSONDecodeError as exc:
             raise AIProviderUnavailableError(
-                "model_not_found",
+                "invalid_response",
                 "http",
                 "",
-                f"Configured AI model endpoint returned HTTP 404. {sanitize_secret_strings(body_snippet)}".strip(),
+                "AI provider returned non-JSON HTTP response.",
             ) from exc
-        raise AIProviderUnavailableError(
-            "http_error",
-            "http",
-            "",
-            f"AI provider returned HTTP {code}. {sanitize_secret_strings(body_snippet)}".strip(),
-        ) from exc
-    except (urllib.error.URLError, TimeoutError, socket.timeout) as exc:
-        raise AIProviderUnavailableError(
-            "network_unavailable",
-            "http",
-            "",
-            f"Unable to reach AI provider ({type(exc).__name__}). Verify internet connectivity and retry.",
-        ) from exc
-    except json.JSONDecodeError as exc:
-        raise AIProviderUnavailableError(
-            "invalid_response",
-            "http",
-            "",
-            "AI provider returned non-JSON HTTP response.",
-        ) from exc
+
+    raise AIProviderUnavailableError(
+        "http_error",
+        "http",
+        "",
+        "AI provider remained unavailable after transient retries.",
+    )
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
@@ -279,7 +296,7 @@ def run_gemini_analyst(
             "generationConfig": {"temperature": 0.1},
         }
         try:
-            resp = post_fn(endpoint, headers, payload, 45)
+            resp = post_fn(endpoint, headers, payload, 180)
         except AIProviderUnavailableError as exc:
             raise AIProviderUnavailableError(exc.reason_code, "gemini", model, exc.user_message) from exc
 
@@ -303,14 +320,13 @@ def run_gemini_analyst(
                 fname = str(fc.get("name", ""))
                 fargs = fc.get("args") if isinstance(fc.get("args"), dict) else {}
                 out = _run_tool_and_record(fname, fargs, tool_trace)
-                fn_response_parts.append(
-                    {
-                        "functionResponse": {
-                            "name": fname,
-                            "response": out,
-                        }
-                    }
-                )
+                fn_resp_payload: dict[str, Any] = {
+                    "name": fname,
+                    "response": out,
+                }
+                if fc.get("id"):
+                    fn_resp_payload["id"] = str(fc["id"])
+                fn_response_parts.append({"functionResponse": fn_resp_payload})
             contents.append({"role": "user", "parts": fn_response_parts})
             continue
 
@@ -350,7 +366,7 @@ def run_gemini_analyst(
             },
         }
         try:
-            synth_resp = post_fn(endpoint, headers, synth_payload, 45)
+            synth_resp = post_fn(endpoint, headers, synth_payload, 180)
         except AIProviderUnavailableError as exc:
             raise AIProviderUnavailableError(exc.reason_code, "gemini", model, exc.user_message) from exc
         s_parts = ((synth_resp.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
@@ -421,7 +437,7 @@ def run_openai_analyst(
             "response_format": {"type": "json_schema", "json_schema": OPENAI_RESPONSE_SCHEMA},
         }
         try:
-            resp = post_fn(endpoint, headers, payload, 45)
+            resp = post_fn(endpoint, headers, payload, 180)
         except AIProviderUnavailableError as exc:
             raise AIProviderUnavailableError(exc.reason_code, "openai", model, exc.user_message) from exc
 
