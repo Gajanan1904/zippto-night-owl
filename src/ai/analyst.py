@@ -11,6 +11,7 @@ from src.ai.provider import (
     AIProviderUnavailableError,
     TransportFn,
     run_gemini_analyst,
+    run_groq_analyst,
     run_openai_analyst,
 )
 from src.ai.tools import execute_allowlisted_tool
@@ -45,13 +46,20 @@ class AIAnalystTurnResult:
     guardrail_blocked: bool = False
     refusal_category: str = ""
     fallback_suggestions: list[str] = field(default_factory=list)
+    token_usage: dict[str, int] = field(default_factory=dict)
+    latency_breakdown: dict[str, float] = field(default_factory=dict)
 
 
 def get_ai_analyst_status(settings: Settings | None = None) -> AIAnalystStatus:
     """Check whether an AI provider is enabled and configured without revealing any key."""
     cfg = settings or get_settings()
     provider = (cfg.ai_provider or "gemini").lower()
-    model = cfg.gemini_model if provider == "gemini" else cfg.openai_model
+    if provider == "gemini":
+        model = cfg.gemini_model
+    elif provider == "groq":
+        model = cfg.groq_model
+    else:
+        model = cfg.openai_model
 
     if not cfg.enable_ai_analyst:
         return AIAnalystStatus(
@@ -82,6 +90,26 @@ def get_ai_analyst_status(settings: Settings | None = None) -> AIAnalystStatus:
             status_message=f"Connected to Google Gemini (`{cfg.gemini_model}` via `GEMINI_API_KEY`).",
         )
 
+    if provider == "groq":
+        if not cfg.groq_api_key:
+            return AIAnalystStatus(
+                enabled=True,
+                provider="groq",
+                model=cfg.groq_model,
+                available=False,
+                status_message=(
+                    f"AI Provider Unavailable: `GROQ_API_KEY` is not set for `{cfg.groq_model}`. "
+                    "Add it via local `.env` or Streamlit Cloud Secrets (never fabricated)."
+                ),
+            )
+        return AIAnalystStatus(
+            enabled=True,
+            provider="groq",
+            model=cfg.groq_model,
+            available=True,
+            status_message=f"Connected to Groq (`{cfg.groq_model}` via `GROQ_API_KEY`).",
+        )
+
     if provider == "openai":
         if not cfg.openai_api_key:
             return AIAnalystStatus(
@@ -106,7 +134,7 @@ def get_ai_analyst_status(settings: Settings | None = None) -> AIAnalystStatus:
         provider=provider,
         model=model,
         available=False,
-        status_message=f"AI Provider Unavailable: unsupported `AI_PROVIDER='{provider}'`. Use `gemini` or `openai`.",
+        status_message=f"AI Provider Unavailable: unsupported `AI_PROVIDER='{provider}'`. Use `gemini`, `groq`, or `openai`.",
     )
 
 
@@ -157,7 +185,7 @@ class NightOwlAIAnalyst:
                 status.status_message,
             )
 
-        # 3. Execute grounded multi-step tool loop with configured provider
+        # 3. Execute grounded multi-step tool loop strictly on configured provider (no silent switching)
         if status.provider == "gemini":
             exec_res = run_gemini_analyst(
                 prompt=prompt,
@@ -165,6 +193,15 @@ class NightOwlAIAnalyst:
                 model=self.settings.gemini_model,
                 history=history,
                 transport=self.transport,
+            )
+        elif status.provider == "groq":
+            exec_res = run_groq_analyst(
+                prompt=prompt,
+                api_key=self.settings.groq_api_key,
+                model=self.settings.groq_model,
+                history=history,
+                transport=self.transport,
+                timeout_seconds=self.settings.groq_timeout_seconds,
             )
         elif status.provider == "openai":
             exec_res = run_openai_analyst(
@@ -195,6 +232,8 @@ class NightOwlAIAnalyst:
             provider_used=exec_res.provider,
             model_used=exec_res.model,
             warehouse_mode=wh_mode,
+            token_usage=exec_res.token_usage,
+            latency_breakdown=exec_res.latency_breakdown,
         )
 
 

@@ -123,10 +123,26 @@ def _render_turn(turn: dict[str, object]) -> None:
         st.markdown(res.answer_markdown)
 
         with st.expander("Verified Analytical Evidence, Definitions & Caveats"):
+            token_str = (
+                f" | Tokens: `{res.token_usage.get('total_tokens', 0):,}` "
+                f"(`{res.token_usage.get('prompt_tokens', 0):,}` in / "
+                f"`{res.token_usage.get('completion_tokens', 0):,}` out across `{res.token_usage.get('api_calls', 0)}` API calls)"
+                if getattr(res, "token_usage", None) and res.token_usage.get("api_calls")
+                else ""
+            )
+            lat = getattr(res, "latency_breakdown", None) or {}
+            lat_str = (
+                f" | Latency: `{lat.get('total_sec', 0):.2f}s` "
+                f"(`{lat.get('api_inference_sec', 0):.2f}s` infer / "
+                f"`{lat.get('tool_exec_sec', 0):.2f}s` tools / "
+                f"`{lat.get('final_synthesis_sec', 0):.2f}s` synth)"
+                if lat
+                else ""
+            )
             st.caption(
                 f"Provider: `{res.provider_used}` (`{res.model_used}`) | "
                 f"Warehouse: `{res.warehouse_mode}` | "
-                f"Allowlisted Tools Called: `{len(res.tool_trace)}`"
+                f"Allowlisted Tools Called: `{len(res.tool_trace)}`{token_str}{lat_str}"
             )
             if res.metric_definitions:
                 st.markdown("**Metric Definitions:**")
@@ -163,7 +179,9 @@ if user_prompt:
         history_pairs.append({"role": "assistant", "content": r.answer_markdown})
 
     analyst = NightOwlAIAnalyst(settings=settings)
-    with st.spinner("Validating governance rules, querying Live Neon / warehouse tools, and awaiting Gemini Helium reasoning..."):
+    with st.spinner(
+        f"Validating governance rules, querying warehouse analytics, and awaiting {ai_status.provider.upper()} (`{ai_status.model}`) reasoning..."
+    ):
         try:
             turn_result = analyst.ask(user_prompt, history=history_pairs)
             st.session_state["ai_runtime_outage_msg"] = ""

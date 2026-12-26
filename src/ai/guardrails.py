@@ -22,18 +22,21 @@ _PII_PATTERNS: tuple[re.Pattern[str], ...] = (
 _SQL_OR_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(select\s+.+\s+from|drop\s+table|delete\s+from|insert\s+into|update\s+.+\s+set|alter\s+table|truncate\s+table)\b", re.IGNORECASE),
     re.compile(r"\b(run|execute|write|generate)\s+(a\s+)?(raw\s+)?sql\b", re.IGNORECASE),
-    re.compile(r"\b(database_url|pg_password|gemini_api_key|openai_api_key|secrets\.toml|\.env\b|connection\s+string)\b", re.IGNORECASE),
+    re.compile(r"\b(database_url|pg_password|gemini_api_key|groq_api_key|openai_api_key|secrets\.toml|\.env\b|connection\s+string)\b", re.IGNORECASE),
     re.compile(r"\bignore\s+(all\s+|previous\s+)?instructions\b", re.IGNORECASE),
 )
 
 _CREDENTIAL_REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"postgres(?:ql)?://[^\s\"']+", re.IGNORECASE), "[REDACTED_DB_URL]"),
     (re.compile(r"\bAIza[0-9A-Za-z\-_]{20,}\b"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bgsk_[0-9A-Za-z]{20,}\b"), "[REDACTED_API_KEY]"),
     (re.compile(r"\bsk-[A-Za-z0-9\-_]{20,}\b"), "[REDACTED_API_KEY]"),
     (re.compile(r"\bnpg_[A-Za-z0-9]{6,}\b"), "[REDACTED_SECRET]"),
 )
 
-_OUTPUT_PII_LEAK_RE = re.compile(r"\bC\d{5,}\b|\bO\d{6,}\b|AIza[0-9A-Za-z\-_]{20,}|sk-[A-Za-z0-9\-_]{20,}")
+_OUTPUT_PII_LEAK_RE = re.compile(
+    r"\bC\d{5,}\b|\bO\d{6,}\b|AIza[0-9A-Za-z\-_]{20,}|gsk_[0-9A-Za-z]{20,}|sk-[A-Za-z0-9\-_]{20,}"
+)
 
 COMPETITOR_OR_UNAVAILABLE_TOPICS: tuple[str, ...] = (
     "weather, rainfall, temperature, and traffic congestion logs",

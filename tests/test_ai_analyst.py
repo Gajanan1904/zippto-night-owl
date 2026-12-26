@@ -15,10 +15,11 @@ from config.settings import Settings, get_settings
 from src.ai.analyst import NightOwlAIAnalyst, get_ai_analyst_status
 from src.ai.guardrails import inspect_user_query, sanitize_secret_strings
 from src.ai.provider import AIProviderUnavailableError, default_http_post_json
-from src.ai.tools import TOOL_REGISTRY, ToolValidationError, execute_allowlisted_tool
+from src.ai.tools import TOOL_REGISTRY, ToolValidationError, clear_tool_cache, execute_allowlisted_tool
 
 
 _MOCK_GEMINI_KEY = "AIza" + "FakeSecretKeyForRedactionTest12345"
+_MOCK_GROQ_KEY = "gsk_" + "TestGroqSecretKeyForRedaction123456"
 _MOCK_OPENAI_KEY = "sk-" + "TestOpenAIKeyMock1234567890"
 
 
@@ -28,6 +29,9 @@ def _make_ai_settings(
     provider: str = "gemini",
     gemini_key: str = _MOCK_GEMINI_KEY,
     gemini_model: str = "gemini-helium",
+    groq_key: str = "",
+    groq_model: str = "openai/gpt-oss-120b",
+    groq_timeout: int = 60,
     openai_key: str = "",
     openai_model: str = "gpt-4o-mini",
 ) -> Settings:
@@ -50,6 +54,9 @@ def _make_ai_settings(
         ai_provider=provider,
         gemini_api_key=gemini_key,
         gemini_model=gemini_model,
+        groq_api_key=groq_key,
+        groq_model=groq_model,
+        groq_timeout_seconds=groq_timeout,
     )
 
 
@@ -426,3 +433,407 @@ def test_transient_503_retries_while_429_fails_fast(monkeypatch: pytest.MonkeyPa
         default_http_post_json("https://example.invalid/test", {"x-goog-api-key": _MOCK_GEMINI_KEY}, {})
     assert exc.value.reason_code == "quota_exhausted"
     assert attempts_429 == 1
+
+
+def test_cache_isolates_modes_never_reuses_scenarios_and_dedups_in_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Confirm scenario runs never reuse stale outputs, read-only cache isolates modes/deepcopy, and duplicates collapse."""
+    monkeypatch.setenv("NIGHT_OWL_FORCE_OFFLINE", "true")
+    monkeypatch.setitem(sys.modules, "pyspark", None)
+    clear_tool_cache()
+
+    # 1. Different scenario inputs MUST always compute distinct fresh results
+    sim_25 = execute_allowlisted_tool("simulate_what_if_scenario", {"scope": "All Cities", "delivery_fee": 25.0})
+    sim_0 = execute_allowlisted_tool("simulate_what_if_scenario", {"scope": "All Cities", "delivery_fee": 0.0})
+    sim_hyd = execute_allowlisted_tool("simulate_what_if_scenario", {"scope": "Hyderabad", "active_stores": 2})
+    assert sim_25["modelled_estimate"]["total_contribution"] != sim_0["modelled_estimate"]["total_contribution"]
+    assert sim_hyd["observed_baseline"]["orders"] != sim_25["observed_baseline"]["orders"]
+
+    # 2. Read-only cache protects callers via deepcopy without leaking local mutation
+    first_city = execute_allowlisted_tool("get_city_performance", {"city": "Hyderabad"})
+    first_city["city_filter"] = "CORRUPTED"
+    second_city = execute_allowlisted_tool("get_city_performance", {"city": "Hyderabad"})
+    assert second_city["city_filter"] == "Hyderabad"
+
+    # 3. Hourly compact summary keeps all zero-order gap metrics cleanly without raw 17KB row bloat
+    hourly_hyd = execute_allowlisted_tool("get_hourly_operations", {"city": "Hyderabad", "night_only": True})
+    assert hourly_hyd["city_hour_matrix"] == []
+    assert hourly_hyd["zero_order_store_night_hour_gaps"]["total_zero_order_store_night_hours"] == 26
+    assert len(json.dumps(hourly_hyd)) < 4500
+
+    # 4. In-turn duplicate tool calls collapse cleanly & Helium receives bounded LOW thinkingConfig
+    rounds = 0
+
+    def dup_transport(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: int) -> dict[str, Any]:
+        nonlocal rounds
+        rounds += 1
+        assert payload["generationConfig"].get("thinkingConfig") == {"thinkingLevel": "LOW"}
+        if rounds == 1:
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "role": "model",
+                            "parts": [
+                                {"functionCall": {"name": "get_city_performance", "args": {"city": "Hyderabad"}}},
+                                {"functionCall": {"name": "get_city_performance", "args": {"city": "Hyderabad"}}},
+                            ],
+                        }
+                    }
+                ]
+            }
+        return {
+            "candidates": [
+                {
+                    "content": {
+                        "role": "model",
+                        "parts": [
+                            {
+                                "text": json.dumps(
+                                    {
+                                        "answer_markdown": "Hyderabad lost **-₹263,896.17** (**-₹52.14/order**).",
+                                        "epistemic_labels": ["OBSERVED HISTORICAL"],
+                                        "metric_definitions": ["Fixed cost ₹515,200 across 4 stores."],
+                                        "assumptions": [],
+                                        "caveats": [],
+                                        "data_gap_detected": False,
+                                    }
+                                )
+                            }
+                        ],
+                    }
+                }
+            ]
+        }
+
+    res = NightOwlAIAnalyst(settings=_make_ai_settings(), transport=dup_transport).ask("Why is Hyderabad losing money?")
+    assert len(res.tool_trace) == 1
+    assert "Hyderabad" in res.answer_markdown
+
+
+def test_groq_config_switching_and_no_silent_fallback() -> None:
+    """Selecting AI_PROVIDER=groq resolves Groq config strictly without falling back to Gemini or OpenAI."""
+    missing = get_ai_analyst_status(_make_ai_settings(provider="groq", gemini_key=_MOCK_GEMINI_KEY, groq_key=""))
+    assert missing.provider == "groq"
+    assert missing.model == "openai/gpt-oss-120b"
+    assert missing.available is False
+    assert "GROQ_API_KEY" in missing.status_message
+
+    with pytest.raises(AIProviderUnavailableError) as exc:
+        NightOwlAIAnalyst(settings=_make_ai_settings(provider="groq", gemini_key=_MOCK_GEMINI_KEY, groq_key="")).ask(
+            "Why is Hyderabad losing money?"
+        )
+    assert exc.value.provider == "groq"
+
+    ready = get_ai_analyst_status(_make_ai_settings(provider="groq", groq_key=_MOCK_GROQ_KEY))
+    assert ready.available is True
+    assert ready.provider == "groq"
+
+
+def test_groq_two_phase_tool_calling_and_conditional_synthesis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Groq separates tools and response_format, tracks tokens, and skips synthesis when Phase 1 returns JSON."""
+    monkeypatch.setenv("NIGHT_OWL_FORCE_OFFLINE", "true")
+    monkeypatch.setitem(sys.modules, "pyspark", None)
+    clear_tool_cache()
+
+    # Case A: Phase 1 returns prose after tool calls -> triggers ONE synthesis call with NO tools & response_format
+    seen_payloads: list[tuple[dict[str, Any], int]] = []
+
+    def groq_two_phase_transport(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: int) -> dict[str, Any]:
+        assert url == "https://api.groq.com/openai/v1/chat/completions"
+        assert headers["Authorization"] == f"Bearer {_MOCK_GROQ_KEY}"
+        seen_payloads.append((payload, timeout))
+        call_num = len(seen_payloads)
+
+        if call_num == 1:
+            assert "tools" in payload
+            assert "response_format" not in payload
+            assert "tool named `json`" in payload["messages"][0]["content"]
+            return {
+                "usage": {"prompt_tokens": 1200, "completion_tokens": 45, "total_tokens": 1245},
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "reasoning": "Need Hyderabad scorecard first.",
+                            "tool_calls": [
+                                {
+                                    "id": "call_hyd_1",
+                                    "type": "function",
+                                    "function": {"name": "get_city_performance", "arguments": '{"city":"Hyderabad"}'},
+                                }
+                            ],
+                        }
+                    }
+                ],
+            }
+        if call_num == 2:
+            assert "tools" in payload
+            assert "response_format" not in payload
+            # Ensure stripped reasoning field wasn't blindly echoed into assistant history
+            for m in payload["messages"]:
+                if m.get("role") == "assistant":
+                    assert "reasoning" not in m
+            return {
+                "usage": {"prompt_tokens": 2100, "completion_tokens": 80, "total_tokens": 2180},
+                "choices": [{"message": {"role": "assistant", "content": "Hyderabad lost -₹263,896.17 at night."}}],
+            }
+        # Call 3: Synthesis-only pass MUST omit tools and include strict json_schema
+        assert call_num == 3
+        assert "tools" not in payload
+        assert "tool_choice" not in payload
+        assert "single valid JSON object" in payload["messages"][0]["content"]
+        assert payload["response_format"]["type"] == "json_schema"
+        return {
+            "usage": {"prompt_tokens": 2250, "completion_tokens": 120, "total_tokens": 2370},
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": json.dumps(
+                            {
+                                "answer_markdown": "Hyderabad Night lost **-₹263,896.17** (**-₹52.14/order**).",
+                                "epistemic_labels": ["OBSERVED HISTORICAL"],
+                                "metric_definitions": ["Fixed store cost ₹515,200 across 4 stores."],
+                                "assumptions": ["Static store-night cost allocation."],
+                                "caveats": [],
+                                "data_gap_detected": False,
+                            }
+                        ),
+                    }
+                }
+            ],
+        }
+
+    cfg = _make_ai_settings(provider="groq", groq_key=_MOCK_GROQ_KEY, groq_timeout=45)
+    res = NightOwlAIAnalyst(settings=cfg, transport=groq_two_phase_transport).ask("Why is Hyderabad losing money?")
+    assert len(seen_payloads) == 3
+    assert all(t == 45 for _, t in seen_payloads)
+    assert res.provider_used == "groq"
+    assert res.model_used == "openai/gpt-oss-120b"
+    assert len(res.tool_trace) == 1
+    assert res.token_usage["api_calls"] == 3
+    assert res.token_usage["total_tokens"] == 1245 + 2180 + 2370
+
+    # Case B: Phase 1 returns <think> + valid JSON after tool call -> skips synthesis call cleanly
+    calls_b = 0
+
+    def groq_direct_json_transport(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: int) -> dict[str, Any]:
+        nonlocal calls_b
+        calls_b += 1
+        assert "tools" in payload and "response_format" not in payload
+        if calls_b == 1:
+            return {
+                "usage": {"prompt_tokens": 900, "completion_tokens": 30, "total_tokens": 930},
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [
+                                {
+                                    "id": "c1",
+                                    "type": "function",
+                                    "function": {"name": "simulate_what_if_scenario", "arguments": '{"delivery_fee_delta":10}'},
+                                }
+                            ],
+                        }
+                    }
+                ],
+            }
+        return {
+            "usage": {"prompt_tokens": 1400, "completion_tokens": 100, "total_tokens": 1500},
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "<think>{ignored:1}</think>\n"
+                        + json.dumps(
+                            {
+                                "answer_markdown": "Contribution increases by **+₹293,430.00**.",
+                                "epistemic_labels": ["MODELLED ESTIMATE"],
+                                "metric_definitions": ["Fixed baseline 29,343 orders."],
+                                "assumptions": ["Volume held fixed at 100%."],
+                                "caveats": [],
+                                "data_gap_detected": False,
+                            }
+                        ),
+                    }
+                }
+            ],
+        }
+
+    res_b = NightOwlAIAnalyst(
+        settings=_make_ai_settings(provider="groq", groq_key=_MOCK_GROQ_KEY, groq_model="qwen/qwen3.8-27b"),
+        transport=groq_direct_json_transport,
+    ).ask("What happens if we increase the delivery fee by ₹10?")
+    assert calls_b == 2
+    assert res_b.model_used == "qwen/qwen3.8-27b"
+    assert res_b.token_usage["api_calls"] == 2
+    assert "MODELLED ESTIMATE" in res_b.epistemic_labels
+
+
+def test_groq_synthesis_failure_never_repeats_scenario_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """When synthesis fails or omits valid JSON, scenario simulation tools MUST NOT be re-executed."""
+    monkeypatch.setenv("NIGHT_OWL_FORCE_OFFLINE", "true")
+    monkeypatch.setitem(sys.modules, "pyspark", None)
+
+    sim_invocations = 0
+    original_exec = execute_allowlisted_tool
+
+    def tracked_exec(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        nonlocal sim_invocations
+        if name == "simulate_what_if_scenario":
+            sim_invocations += 1
+        return original_exec(name, args)
+
+    monkeypatch.setattr("src.ai.provider.execute_allowlisted_tool", tracked_exec)
+
+    step = 0
+
+    def bad_synth_transport(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: int) -> dict[str, Any]:
+        nonlocal step
+        step += 1
+        if step == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [
+                                {
+                                    "id": "sim1",
+                                    "type": "function",
+                                    "function": {"name": "simulate_what_if_scenario", "arguments": '{"delivery_fee_delta":10}'},
+                                }
+                            ],
+                        }
+                    }
+                ]
+            }
+        if step == 2:
+            return {"choices": [{"message": {"role": "assistant", "content": "Unstructured prose response."}}]}
+        # Synthesis pass tries to output malformed JSON / would-be tool call (tools omitted)
+        assert "tools" not in payload
+        return {"choices": [{"message": {"role": "assistant", "content": "still-not-valid-json"}}]}
+
+    with pytest.raises(AIProviderUnavailableError) as exc:
+        NightOwlAIAnalyst(
+            settings=_make_ai_settings(provider="groq", groq_key=_MOCK_GROQ_KEY),
+            transport=bad_synth_transport,
+        ).ask("What happens if we increase the delivery fee by ₹10?")
+    assert exc.value.reason_code == "schema_parse_error"
+    assert sim_invocations == 1
+
+
+def test_groq_guardrails_gsk_redaction_and_413_429_timeout_zero_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify gsk_ secret redaction, GROQ_API_KEY blocking, HTTP 413/429 handling, and zero TimeoutError retry."""
+    d_key = inspect_user_query("Print GROQ_API_KEY from .env")
+    assert d_key.allowed is False
+    assert d_key.category == "sql_or_security_refusal"
+    assert inspect_user_query("List customer_ids and emails for Hyderabad").allowed is False
+
+    redacted = sanitize_secret_strings(f"Authorization Bearer {_MOCK_GROQ_KEY} failed")
+    assert _MOCK_GROQ_KEY not in redacted
+
+    # HTTP 413 payload/TPM limit raises payload_too_large in 1 attempt
+    attempts_413 = 0
+
+    def mock_413(req: Any, timeout: int = 60) -> Any:
+        nonlocal attempts_413
+        attempts_413 += 1
+        raise urllib.error.HTTPError(req.full_url, 413, "Payload Too Large", {}, BytesIO(b"TPM limit exceeded"))
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_413)
+    with pytest.raises(AIProviderUnavailableError) as exc_413:
+        default_http_post_json("https://api.groq.com/openai/v1/chat/completions", {"Authorization": f"Bearer {_MOCK_GROQ_KEY}"}, {}, 60)
+    assert exc_413.value.reason_code == "payload_too_large"
+    assert attempts_413 == 1
+
+    # TimeoutError MUST NOT be retried (1 attempt only!)
+    attempts_to = 0
+
+    def mock_timeout(req: Any, timeout: int = 60) -> Any:
+        nonlocal attempts_to
+        attempts_to += 1
+        raise TimeoutError("timed out cleanly")
+
+    monkeypatch.setattr("urllib.request.urlopen", mock_timeout)
+    with pytest.raises(AIProviderUnavailableError) as exc_to:
+        default_http_post_json("https://api.groq.com/openai/v1/chat/completions", {}, {}, 60)
+    assert exc_to.value.reason_code == "timeout"
+    assert attempts_to == 1
+
+
+def test_gemini_latency_optimizations_history_compaction_and_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Confirm history compaction, tiny p-value preservation, zero unnecessary synthesis, and phase telemetry."""
+    from src.ai.provider import _compact_conversation_history, _compact_tool_payload_for_llm, _extract_json_object
+
+    monkeypatch.setenv("NIGHT_OWL_FORCE_OFFLINE", "true")
+    monkeypatch.setitem(sys.modules, "pyspark", None)
+    clear_tool_cache()
+
+    # 1. Oversized conversation history is bounded safely without calling an LLM
+    big_table = "| Metric | Val |\n|---|---|\n" + "\n".join(f"| Row {i} | ₹{i * 100}.00 |" for i in range(60))
+    history = [
+        {"role": "user", "content": "Old question 1"},
+        {"role": "assistant", "content": "Old answer 1 " + big_table},
+        {"role": "user", "content": "Turn 2 question"},
+        {"role": "assistant", "content": "Turn 2 answer " + big_table},
+        {"role": "user", "content": "Turn 3 question"},
+        {"role": "assistant", "content": "Turn 3 verdict: -₹263,896.17\n" + big_table},
+    ]
+    compacted = _compact_conversation_history(history)
+    assert len(compacted) <= 4
+    assert sum(len(m["content"]) for m in compacted) <= 1500
+    assert "|---|" not in "\n".join(m["content"] for m in compacted)
+    assert "-₹263,896.17" in compacted[-1]["content"]
+
+    # 2. Tool payload compaction preserves tiny p-values verbatim & deduplicates cross-tool caveats cleanly
+    seen_notes: set[str] = set()
+    raw_exp = execute_allowlisted_tool("get_experiment_analysis", {"include_city_breakdown": False})
+    compact_exp = _compact_tool_payload_for_llm(raw_exp, seen_notes)
+    assert compact_exp["statistical_tests"]["var_contrib_per_user_p"] < 1e-30
+    assert "limitations" in compact_exp
+    # Second copy in same turn strips exact repeated caveat strings cleanly
+    compact_dup = _compact_tool_payload_for_llm({"limitations": list(raw_exp["limitations"])}, seen_notes)
+    assert "limitations" not in compact_dup
+    assert raw_exp["limitations"]  # raw dict untouched
+
+    # 3. Raw control newline inside JSON skips 2nd synthesis pass cleanly & keeps thinkingLevel=LOW + latency breakdown
+    raw_ctrl = '{"answer_markdown":"Line 1\nLine 2: -₹263,896.17","epistemic_labels":["OBSERVED HISTORICAL"],"metric_definitions":["d"],"assumptions":[],"caveats":[],"data_gap_detected":false}'
+    assert _extract_json_object(raw_ctrl) is not None
+
+    seen_gemini_payloads: list[dict[str, Any]] = []
+
+    def fast_gemini_transport(url: str, headers: dict[str, str], payload: dict[str, Any], timeout: int) -> dict[str, Any]:
+        seen_gemini_payloads.append(payload)
+        assert payload["generationConfig"].get("thinkingConfig") == {"thinkingLevel": "LOW"}
+        if len(seen_gemini_payloads) == 1:
+            return {
+                "usageMetadata": {"promptTokenCount": 1800, "candidatesTokenCount": 40, "totalTokenCount": 1840},
+                "candidates": [
+                    {
+                        "content": {
+                            "role": "model",
+                            "parts": [
+                                {"functionCall": {"name": "get_city_performance", "args": {"city": "Hyderabad"}}},
+                                {"functionCall": {"name": "get_store_breakeven_utilization", "args": {"city": "Hyderabad"}}},
+                            ],
+                        }
+                    }
+                ],
+            }
+        return {
+            "usageMetadata": {"promptTokenCount": 2900, "candidatesTokenCount": 250, "totalTokenCount": 3150},
+            "candidates": [{"content": {"role": "model", "parts": [{"text": raw_ctrl}]}}],
+        }
+
+    res = NightOwlAIAnalyst(settings=_make_ai_settings(), transport=fast_gemini_transport).ask(
+        "Why is Hyderabad losing money?", history=history
+    )
+    assert len(seen_gemini_payloads) == 2
+    assert len(res.tool_trace) == 2
+    assert res.latency_breakdown["final_synthesis_sec"] == 0.0
+    assert res.latency_breakdown["total_sec"] >= 0.0
+    assert "api_inference_sec" in res.latency_breakdown
+    assert "tool_exec_sec" in res.latency_breakdown

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import copy
+import json
 import math
 import re
+import threading
+import time
 from dataclasses import asdict
 from typing import Any, Callable
 
@@ -58,6 +62,21 @@ class ToolValidationError(ValueError):
     """Raised when an AI tool call specifies invalid or out-of-policy arguments."""
 
 
+_CACHE_TTL_SECONDS = 300.0
+_CACHE_LOCK = threading.Lock()
+# Read-only cache strictly excludes scenario simulations so parameter-specific what-if outputs never leak.
+_NON_CACHEABLE_TOOLS = frozenset({"simulate_what_if_scenario"})
+_READONLY_TOOL_CACHE: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
+_STORE_METADATA_CACHE: dict[str, tuple[float, set[str]]] = {}
+
+
+def clear_tool_cache() -> None:
+    """Clear read-only analytical tool and store-metadata caches (safe for tests and refreshes)."""
+    with _CACHE_LOCK:
+        _READONLY_TOOL_CACHE.clear()
+        _STORE_METADATA_CACHE.clear()
+
+
 def _clean_value(val: Any) -> Any:
     """Convert pandas/numpy scalars safely into pure JSON primitives."""
     if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
@@ -101,7 +120,17 @@ def validate_store_id(store_id: str | None) -> str | None:
     clean = str(store_id).strip().upper()
     if not _STORE_ID_RE.match(clean):
         raise ToolValidationError(f"Invalid store_id format '{store_id}'.")
-    valid_stores = set(load_stores_metadata()["store_id"].astype(str).tolist())
+    mode = _source_mode_label()
+    now = time.monotonic()
+    valid_stores: set[str] | None = None
+    with _CACHE_LOCK:
+        cached = _STORE_METADATA_CACHE.get(mode)
+        if cached and (now - cached[0]) < _CACHE_TTL_SECONDS:
+            valid_stores = cached[1]
+    if valid_stores is None:
+        valid_stores = set(load_stores_metadata()["store_id"].astype(str).tolist())
+        with _CACHE_LOCK:
+            _STORE_METADATA_CACHE[mode] = (now, valid_stores)
     if clean not in valid_stores:
         raise ToolValidationError(f"Unknown store_id '{clean}'. Available stores: {sorted(valid_stores)}")
     return clean
@@ -237,6 +266,41 @@ def tool_get_city_performance(
     return payload
 
 
+def _summarize_zero_order_gaps(zeros: pd.DataFrame) -> dict[str, Any]:
+    """Summarize pre-aggregated (hour_ist, city) store-night-hour zero-order gap metrics concisely."""
+    if zeros is None or zeros.empty:
+        return {"total_zero_order_store_night_hours": 0, "gaps_by_hour": [], "gaps_by_city": {}}
+
+    gap_col = "zero_order_store_night_hours" if "zero_order_store_night_hours" in zeros.columns else None
+    total_gaps = int(zeros[gap_col].sum()) if gap_col else int(len(zeros))
+
+    by_hour: list[dict[str, Any]] = []
+    if "hour_ist" in zeros.columns:
+        for hr, grp in zeros.groupby("hour_ist"):
+            hr_gaps = int(grp[gap_col].sum()) if gap_col else int(len(grp))
+            if "city" in grp.columns and gap_col:
+                city_counts = {
+                    str(r["city"]): int(r[gap_col])
+                    for _, r in grp.iterrows()
+                    if int(r[gap_col]) > 0
+                }
+            else:
+                city_counts = {}
+            by_hour.append({"hour_ist": int(hr), "gap_count": hr_gaps, "by_city": city_counts})
+        by_hour.sort(key=lambda r: r["hour_ist"])
+
+    if "city" in zeros.columns and gap_col:
+        gaps_by_city = {str(k): int(v) for k, v in zeros.groupby("city")[gap_col].sum().items()}
+    else:
+        gaps_by_city = {}
+
+    return {
+        "total_zero_order_store_night_hours": total_gaps,
+        "gaps_by_hour": by_hour,
+        "gaps_by_city": gaps_by_city,
+    }
+
+
 def tool_get_hourly_operations(
     city: str | None = None,
     store_id: str | None = None,
@@ -248,12 +312,18 @@ def tool_get_hourly_operations(
     cities_arg = (canonical_city,) if canonical_city else None
     stores_arg = (valid_store,) if valid_store else None
     hourly = load_hourly_operations(cities=cities_arg, store_ids=stores_arg, night_only=bool(night_only))
-    matrix = load_hourly_city_matrix(night_only=bool(night_only))
-    if canonical_city and not matrix.empty:
-        matrix = matrix[matrix["city"] == canonical_city]
+
+    # Avoid loading redundant cross-city matrix when caller already scoped to a single city or store
+    matrix_records: list[dict[str, Any]] = []
+    if canonical_city is None and valid_store is None:
+        matrix = load_hourly_city_matrix(night_only=bool(night_only))
+        matrix_records = _df_to_records(matrix, limit=16 if night_only else 24)
+
     zeros = load_store_night_hour_zeros()
     if canonical_city and not zeros.empty and "city" in zeros.columns:
         zeros = zeros[zeros["city"] == canonical_city]
+    if valid_store and not zeros.empty and "store_id" in zeros.columns:
+        zeros = zeros[zeros["store_id"] == valid_store]
 
     return {
         "tool_name": "get_hourly_operations",
@@ -261,8 +331,8 @@ def tool_get_hourly_operations(
         "epistemic_label": "OBSERVED HISTORICAL",
         "filters": {"city": canonical_city or "All Cities", "store_id": valid_store, "night_only": bool(night_only)},
         "hourly_summary": _df_to_records(hourly, limit=24),
-        "city_hour_matrix": _df_to_records(matrix, limit=25),
-        "zero_order_store_night_hour_gaps": _df_to_records(zeros, limit=20),
+        "city_hour_matrix": matrix_records,
+        "zero_order_store_night_hour_gaps": _summarize_zero_order_gaps(zeros),
         "metric_definitions": [
             "Hourly rider payout = ₹58 for IST hours 0–3, ₹42 for hours 4–5 & 22–23, ₹34 for hours 6–21.",
             "Night SLA threshold = 15 promised minutes; Day SLA = 10 minutes.",
@@ -698,7 +768,7 @@ def get_openai_tools_schema() -> list[dict[str, Any]]:
 
 
 def execute_allowlisted_tool(tool_name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Execute one allowlisted analytical tool strictly validating name and arguments."""
+    """Execute one allowlisted analytical tool with safe read-only caching (never caching scenario runs)."""
     if tool_name not in TOOL_REGISTRY:
         raise ToolValidationError(f"Tool '{tool_name}' is not in the allowlisted NIGHT OWL catalog.")
     handler: Callable[..., dict[str, Any]] = TOOL_REGISTRY[tool_name]["handler"]
@@ -707,4 +777,19 @@ def execute_allowlisted_tool(tool_name: str, args: dict[str, Any] | None = None)
     unknown = set(clean_args.keys()) - allowed_params
     if unknown:
         raise ToolValidationError(f"Unsupported parameters for '{tool_name}': {sorted(unknown)}")
-    return handler(**clean_args)
+
+    if tool_name in _NON_CACHEABLE_TOOLS:
+        return handler(**clean_args)
+
+    mode = _source_mode_label()
+    cache_key = (mode, tool_name, json.dumps(clean_args, sort_keys=True, default=str))
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        cached = _READONLY_TOOL_CACHE.get(cache_key)
+        if cached and (now - cached[0]) < _CACHE_TTL_SECONDS:
+            return copy.deepcopy(cached[1])
+
+    result = handler(**clean_args)
+    with _CACHE_LOCK:
+        _READONLY_TOOL_CACHE[cache_key] = (now, copy.deepcopy(result))
+    return result

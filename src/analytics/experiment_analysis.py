@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import numpy as np
@@ -197,36 +198,9 @@ def compute_experiment_statistics_from_df(
     }
 
 
-def run_experiment_statistical_analysis(engine: Engine) -> dict[str, Any]:
-    """Compute ITT metrics, Welch & bootstrap 95% CIs, MDE sensitivity, and incremental P&L."""
-    itt_df = query_dataframe(
-        engine,
-        """
-        SELECT *
-        FROM reporting.v_experiment_itt
-        ORDER BY experiment_group DESC;
-        """,
-    )
-
-    cust_df = query_dataframe(
-        engine,
-        """
-        SELECT
-            experiment_group,
-            night_orders_since_launch,
-            day_orders_since_launch,
-            pre_launch_orders,
-            night_gmv_since_launch,
-            night_variable_contribution,
-            is_night_active,
-            is_night_repeat
-        FROM analytics.customer_metrics;
-        """,
-    )
-
-    tests = compute_experiment_statistics_from_df(cust_df)
-
-    order_unit_econ = query_dataframe(
+def get_experiment_order_unit_economics(engine: Engine) -> pd.DataFrame:
+    """Fetch aggregate order-level Night unit economics split by randomized experiment arm."""
+    return query_dataframe(
         engine,
         """
         SELECT
@@ -246,6 +220,35 @@ def run_experiment_statistical_analysis(engine: Engine) -> dict[str, Any]:
         ORDER BY cm.experiment_group DESC;
         """,
     )
+
+
+def run_experiment_statistical_analysis(engine: Engine) -> dict[str, Any]:
+    """Compute ITT metrics, Welch & bootstrap 95% CIs, MDE sensitivity, and incremental P&L."""
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_itt = pool.submit(
+            query_dataframe,
+            engine,
+            "SELECT * FROM reporting.v_experiment_itt ORDER BY experiment_group DESC;",
+        )
+        f_cust = pool.submit(
+            query_dataframe,
+            engine,
+            """
+            SELECT
+                experiment_group,
+                night_orders_since_launch,
+                day_orders_since_launch,
+                night_variable_contribution,
+                is_night_active
+            FROM analytics.customer_metrics;
+            """,
+        )
+        f_unit = pool.submit(get_experiment_order_unit_economics, engine)
+        itt_df = f_itt.result()
+        cust_df = f_cust.result()
+        order_unit_econ = f_unit.result()
+
+    tests = compute_experiment_statistics_from_df(cust_df)
 
     return {
         "itt_summary": itt_df,
