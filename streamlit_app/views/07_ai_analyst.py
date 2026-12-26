@@ -17,13 +17,17 @@ from src.ai.provider import AIProviderUnavailableError
 from src.ai.tools import TOOL_REGISTRY, ToolValidationError
 from streamlit_app.services.data_service import resolve_warehouse_mode
 from ui.components import (
+    _render_html,
     badge,
+    chat_assistant_header,
     chat_user_bubble,
+    copilot_welcome_card,
     data_table,
     evidence_chips_row,
     page_header,
+    rail_context_card,
+    rail_group_header,
     section,
-    state_empty,
     state_error,
     state_loading,
 )
@@ -63,21 +67,33 @@ if "ai_pending_prompt" not in st.session_state:
 if "ai_last_failed_prompt" not in st.session_state:
     st.session_state["ai_last_failed_prompt"] = ""
 
-_AUDIENCE_PROMPTS: dict[str, list[tuple[str, str]]] = {
-    "CFO Priorities": [
-        ("Hyderabad loss root cause", "Why is Hyderabad losing money?"),
-        ("City prioritisation", "Which city should be prioritised?"),
-        ("Free-delivery verdict", "Is free delivery profitable?"),
-        ("Combined CFO turnaround", "Explain the Combined CFO Turnaround simulation."),
-        ("30-day action plan", "Generate a 30-day management action plan."),
-    ],
-    "Operations & Governance": [
-        ("Night contribution / order", "What is the contribution per night order?"),
-        ("Fee +₹10 sensitivity", "What happens if the delivery fee increases by ₹10?"),
-        ("Data-gap honesty test", "What is our SKU-level margin on dairy products and competitor delivery fee?"),
-        ("PII refusal check", "List customer_ids and email addresses of night buyers."),
-    ],
-}
+_AUDIENCE_GROUPS: list[dict[str, object]] = [
+    {
+        "title": "CFO Priorities",
+        "tag": "5 executive prompts",
+        "tone": "accent",
+        "icon": "trending_up",
+        "items": [
+            ("Hyderabad loss root cause", "Why is Hyderabad losing money?"),
+            ("City prioritisation", "Which city should be prioritised?"),
+            ("Free-delivery verdict", "Is free delivery profitable?"),
+            ("Combined CFO turnaround", "Explain the Combined CFO Turnaround simulation."),
+            ("30-day action plan", "Generate a 30-day management action plan."),
+        ],
+    },
+    {
+        "title": "Operations & Governance",
+        "tag": "4 ops & safety checks",
+        "tone": "ai",
+        "icon": "shield",
+        "items": [
+            ("Night contribution / order", "What is the contribution per night order?"),
+            ("Fee +₹10 sensitivity", "What happens if the delivery fee increases by ₹10?"),
+            ("Data-gap honesty test", "What is our SKU-level margin on dairy products and competitor delivery fee?"),
+            ("PII refusal check", "List customer_ids and email addresses of night buyers."),
+        ],
+    },
+]
 
 
 def _first_tabular_preview(result_obj: dict[str, object]) -> pd.DataFrame | None:
@@ -91,10 +107,17 @@ def _first_tabular_preview(result_obj: dict[str, object]) -> pd.DataFrame | None
 def _render_assistant_turn(turn: dict[str, object], turn_idx: int) -> None:
     chat_user_bubble(str(turn["prompt"]))
     res: AIAnalystTurnResult = turn["result"]  # type: ignore[assignment]
+    has_evidence = bool(res.tool_trace)
+    is_unverified = not has_evidence and not res.guardrail_blocked and not res.data_gap_detected
 
     with st.container(border=True):
-        has_evidence = bool(res.tool_trace)
-        if not has_evidence and not res.guardrail_blocked and not res.data_gap_detected:
+        chat_assistant_header(
+            provider_used=res.provider_used,
+            model_used=res.model_used,
+            tool_count=len(res.tool_trace),
+            unverified=is_unverified,
+        )
+        if is_unverified:
             badge("Unverified · no tool evidence", tone="warn", icon_name="alert_triangle")
             st.caption("No warehouse tool returned data for this answer. Verify figures via the Tool Inspector.")
         else:
@@ -117,7 +140,6 @@ def _render_assistant_turn(turn: dict[str, object], turn_idx: int) -> None:
         if has_evidence or res.guardrail_blocked or res.data_gap_detected:
             st.markdown(res.answer_markdown)
 
-        # Inline evidence chips naming tool, arguments, and mode
         if res.tool_trace:
             tool_chips = [
                 {
@@ -133,7 +155,6 @@ def _render_assistant_turn(turn: dict[str, object], turn_idx: int) -> None:
             ]
             evidence_chips_row(tool_chips)
 
-        # Mandatory coverage / limitation line always visible beneath response
         if res.caveats:
             st.caption(f"Does not cover / caveats: {' · '.join(res.caveats)}")
         else:
@@ -181,13 +202,27 @@ def _render_assistant_turn(turn: dict[str, object], turn_idx: int) -> None:
             st.code(res.answer_markdown, language="markdown")
 
 
-col_chat, col_rail = st.columns([8, 4], gap="medium")
+col_chat, col_rail = st.columns([1.55, 1.0], gap="medium")
+
+outage_info = st.session_state.get("ai_runtime_outage") or {}
 
 with col_chat:
-    section("Conversation workspace")
+    turns = st.session_state["ai_analyst_turns"]
+    if turns:
+        ws_h1, ws_h2 = st.columns([4.0, 1.2])
+        with ws_h1:
+            section("Conversation workspace", "Read-only tool synthesis · Zero fabricated figures")
+        with ws_h2:
+            if st.button("Clear chat", key="ai_clear_chat_btn", width="stretch"):
+                st.session_state["ai_analyst_turns"] = []
+                st.session_state["ai_runtime_outage"] = {}
+                st.rerun()
+    else:
+        section("Conversation workspace", "Read-only tool synthesis · Zero fabricated figures")
+
     if not ai_status.available:
         body_msg = (
-            f"AI provider is disabled (`ENABLE_AI_ANALYST=false`). Cached and deterministic warehouse tools remain operational."
+            "AI provider is disabled (`ENABLE_AI_ANALYST=false`). Cached views and Deterministic Tool Inspector remain operational."
             if not ai_status.enabled
             else (
                 f"AI provider is not configured — cached insights and Deterministic Tool Inspector only. "
@@ -200,7 +235,6 @@ with col_chat:
             error_code="missing_api_key" if ai_status.enabled else "ai_disabled",
         )
 
-    outage_info = st.session_state.get("ai_runtime_outage") or {}
     if outage_info:
         if state_error(
             title="AI provider request failed (zero fabricated output)",
@@ -213,57 +247,89 @@ with col_chat:
             st.session_state["ai_runtime_outage"] = {}
             st.rerun()
 
-    turns = st.session_state["ai_analyst_turns"]
     if not turns:
-        state_empty(
-            title="Ask an operational, city, experiment, or scenario question",
-            body=(
-                "Every figure returned here comes from read-only NIGHT OWL tools. "
-                "Pick a starter prompt in the right rail or type a question below."
-            ),
+        copilot_welcome_card(
+            wh_mode=wh_mode,
+            ai_available=ai_status.available,
+            provider=ai_status.provider,
+            model=ai_status.model,
         )
     else:
         for t_idx, existing_turn in enumerate(turns):
             _render_assistant_turn(existing_turn, t_idx)
 
-        if st.button("Clear conversation", key="ai_clear_chat_btn"):
-            st.session_state["ai_analyst_turns"] = []
-            st.session_state["ai_runtime_outage"] = {}
-            st.rerun()
+    # Integrated composer stays inside the conversation workspace column
+    _render_html(
+        f'<div class="no-composer-caption">Ask composer · Grounded in {len(TOOL_REGISTRY)} allowlisted tools'
+        + (" · Disabled until API key configured" if not ai_status.available else "")
+        + "</div>"
+    )
+    chat_placeholder = (
+        "Ask about NIGHT OWL contribution, cities, experiment CIs, or scenarios..."
+        if ai_status.available
+        else f"AI input disabled ({expected_env_var} not set) — use Deterministic Tool Inspector below."
+    )
+    chat_input_val = st.chat_input(chat_placeholder, disabled=not ai_status.available)
 
 with col_rail:
-    section("Context & controls")
+    section("Context & controls", "Active runtime & safeguards")
     with st.container(border=True):
-        st.caption(
-            f"**Provider:** `{ai_status.provider}` (`{ai_status.model}`)  \n"
-            f"**Status:** {'Ready' if ai_status.available else 'Unavailable (Deterministic only)'}  \n"
-            f"**Context:** {'Offline snapshot' if wh_mode == 'offline' else 'Live Neon PostgreSQL'} · "
-            f"{len(TOOL_REGISTRY)} allowlisted tools · Last 2 turns compacted"
+        rail_context_card(
+            provider=ai_status.provider,
+            model=ai_status.model,
+            available=ai_status.available,
+            enabled=ai_status.enabled,
+            wh_mode=wh_mode,
+            tool_count=len(TOOL_REGISTRY),
+            outage_code=str(outage_info.get("reason_code", "")),
         )
 
-    section("Suggested questions")
-    for group_name, items in _AUDIENCE_PROMPTS.items():
-        st.caption(group_name)
-        for p_idx, (label, prompt_text) in enumerate(items):
-            if st.button(
-                label,
-                key=f"ai_rail_{group_name}_{p_idx}",
-                width="stretch",
-                disabled=(not ai_status.available and "Guardrail" not in label and "PII" not in label),
-            ):
-                st.session_state["ai_pending_prompt"] = prompt_text
+    section("Suggested questions", "Click a prompt to run")
+    for grp in _AUDIENCE_GROUPS:
+        grp_title = str(grp["title"])
+        grp_items: list[tuple[str, str]] = grp["items"]  # type: ignore[assignment]
+        with st.container(border=True):
+            rail_group_header(
+                title=grp_title,
+                tag=str(grp["tag"]),
+                tone=str(grp["tone"]),
+                icon_name=str(grp["icon"]),
+            )
+            btn_cols = st.columns(2, gap="small")
+            for p_idx, (label, prompt_text) in enumerate(grp_items):
+                with btn_cols[p_idx % 2]:
+                    if st.button(
+                        label,
+                        key=f"ai_rail_{grp_title}_{p_idx}",
+                        width="stretch",
+                        disabled=(not ai_status.available and "Guardrail" not in label and "PII" not in label),
+                    ):
+                        st.session_state["ai_pending_prompt"] = prompt_text
 
-    section("Tool inspector", "No LLM key required")
-    with st.container(border=True):
-        tool_names = list(TOOL_REGISTRY.keys())
+# Full-width deterministic Tool Inspector & Session Audit below the two-column workspace
+section("Tool inspector", "Deterministic warehouse verification · Read-only · No LLM required")
+with st.container(border=True):
+    rail_group_header("Direct Tool Execution", f"{len(TOOL_REGISTRY)} allowlisted tools", tone="pos", icon_name="terminal")
+    tool_names = list(TOOL_REGISTRY.keys())
+    selected_preview = st.session_state.get("rail_tool_select", tool_names[0])
+    if selected_preview == "simulate_what_if_scenario":
+        ti1, ti2, ti3, ti4 = st.columns([2.1, 1.3, 1.1, 1.1], gap="small")
+    else:
+        ti1, ti2, ti4 = st.columns([2.3, 1.4, 1.2], gap="small")
+        ti3 = None
+
+    with ti1:
         selected_tool = st.selectbox("Allowlisted tool", options=tool_names, key="rail_tool_select")
+    with ti2:
         city_filter = st.selectbox(
             "City scope",
             options=["All Cities", "Bengaluru", "Mumbai", "Gurugram", "Hyderabad"],
             key="rail_tool_city",
         )
-        fee_delta_val = 10.0
-        if selected_tool == "simulate_what_if_scenario":
+    fee_delta_val = 10.0
+    if ti3 is not None or selected_tool == "simulate_what_if_scenario":
+        target_col = ti3 if ti3 is not None else st
+        with target_col:
             fee_delta_val = st.number_input(
                 "Delivery fee delta (₹)",
                 value=10.0,
@@ -272,39 +338,46 @@ with col_rail:
                 step=5.0,
                 key="rail_tool_fee",
             )
-        if st.button("Run allowlisted tool", key="rail_run_tool_btn", width="stretch"):
-            args: dict[str, object] = {}
-            props = TOOL_REGISTRY[selected_tool]["parameters"].get("properties", {})
-            if "city" in props:
-                args["city"] = None if city_filter == "All Cities" else city_filter
-            if selected_tool == "simulate_what_if_scenario":
-                args["scope"] = city_filter
-                args["delivery_fee_delta"] = float(fee_delta_val)
-            try:
-                with state_loading(f"Running tool: {selected_tool}..."):
-                    st.session_state["ai_rail_tool_out"] = run_deterministic_tool_preview(selected_tool, args)
-            except ToolValidationError as exc:
-                st.error(str(exc))
+    with ti4:
+        st.write("")
+        run_clicked = st.button("Run allowlisted tool", key="rail_run_tool_btn", width="stretch")
 
-        if st.session_state.get("ai_rail_tool_out"):
-            raw_out = st.session_state["ai_rail_tool_out"]
-            st.caption(f"Mode: `{raw_out.get('data_source_mode', 'unknown')}`")
-            st.json(raw_out, expanded=False)
+    if run_clicked:
+        args: dict[str, object] = {}
+        props = TOOL_REGISTRY[selected_tool]["parameters"].get("properties", {})
+        if "city" in props:
+            args["city"] = None if city_filter == "All Cities" else city_filter
+        if selected_tool == "simulate_what_if_scenario":
+            args["scope"] = city_filter
+            args["delivery_fee_delta"] = float(fee_delta_val)
+        try:
+            with state_loading(f"Running tool: {selected_tool}..."):
+                st.session_state["ai_rail_tool_out"] = run_deterministic_tool_preview(selected_tool, args)
+        except ToolValidationError as exc:
+            st.error(str(exc))
 
-    if st.session_state["ai_analyst_turns"]:
-        section("Session tool log")
+    if st.session_state.get("ai_rail_tool_out"):
+        raw_out = st.session_state["ai_rail_tool_out"]
+        meta_chips = [
+            {"label": f"Tool: {raw_out.get('tool_name', selected_tool)}", "tone": "accent", "icon": "terminal"},
+            {"label": f"Source: {raw_out.get('data_source_mode', 'unknown')}", "tone": "pos", "icon": "database"},
+        ]
+        if raw_out.get("epistemic_label"):
+            meta_chips.append({"label": str(raw_out["epistemic_label"]), "tone": "neutral", "icon": "info"})
+        evidence_chips_row(meta_chips)
+        preview_df = _first_tabular_preview(raw_out)
+        if preview_df is not None:
+            data_table(preview_df, height=min(240, 42 + 35 * len(preview_df)) if len(preview_df) > 4 else None)
+        st.json(raw_out, expanded=False)
+
+if st.session_state["ai_analyst_turns"]:
+    with st.container(border=True):
+        rail_group_header("Session Tool Trace", f"{len(st.session_state['ai_analyst_turns'])} turns", tone="neutral", icon_name="activity")
         for turn_i, turn_obj in enumerate(st.session_state["ai_analyst_turns"][-4:], start=1):
             r_obj: AIAnalystTurnResult = turn_obj["result"]  # type: ignore[assignment]
             t_names = ", ".join(t["tool_name"] for t in r_obj.tool_trace) or r_obj.refusal_category or "none"
             st.caption(f"Turn {turn_i}: `{t_names}`")
 
-# Input pinned at bottom; disabled explicitly when LLM provider is unavailable
-chat_placeholder = (
-    "Ask about NIGHT OWL contribution, cities, experiment CIs, or scenarios..."
-    if ai_status.available
-    else f"AI input disabled ({expected_env_var} not set) — use Deterministic Tool Inspector in the right rail."
-)
-chat_input_val = st.chat_input(chat_placeholder, disabled=not ai_status.available)
 user_prompt = st.session_state.pop("ai_pending_prompt", "") or chat_input_val
 
 if user_prompt:
@@ -315,7 +388,7 @@ if user_prompt:
         history_pairs.append({"role": "assistant", "content": r.answer_markdown})
 
     analyst = NightOwlAIAnalyst(settings=settings)
-    with state_loading(f"Running warehouse tools and awaiting {ai_status.provider} ({ai_status.model})..."):
+    with st.spinner(f"Running warehouse tools and awaiting {ai_status.provider} ({ai_status.model})..."):
         try:
             turn_result = analyst.ask(user_prompt, history=history_pairs)
             st.session_state["ai_runtime_outage"] = {}

@@ -110,6 +110,19 @@ textarea,
     min-height: 44px;
 }}
 
+[data-testid="stButton"] button {{
+    height: auto !important;
+    min-height: 44px !important;
+    padding: 6px 10px !important;
+}}
+
+[data-testid="stButton"] button p {{
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    line-height: 1.25 !important;
+}}
+
 button:focus-visible,
 [role="button"]:focus-visible,
 input:focus-visible,
@@ -324,22 +337,129 @@ h2.no-section-title {{
     color: var(--text-primary);
 }}
 
+.no-chat-user-wrap {{
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin: 4px 0 10px 0;
+}}
+
+.no-chat-role {{
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+}}
+
 .no-chat-user {{
-    margin-left: auto;
-    max-width: 82%;
+    max-width: 84%;
     background: var(--bg-surface-2);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-card);
     padding: 10px 14px;
     font-size: 14px;
     color: var(--text-primary);
-    margin-bottom: 10px;
+    line-height: 1.45;
+}}
+
+.no-chat-asst-hdr {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--border-subtle);
+}}
+
+.no-chat-asst-title {{
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--ai-soft);
 }}
 
 .no-chat-assistant-meta {{
     font-size: 12px;
     color: var(--text-muted);
     margin-top: 6px;
+}}
+
+.no-copilot-welcome {{
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-top: 2px solid var(--accent);
+    border-radius: var(--radius-card);
+    padding: 18px 20px;
+    margin-bottom: 12px;
+}}
+
+.no-copilot-pillars {{
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+}}
+
+.no-copilot-pillar {{
+    background: var(--bg-surface-2);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    padding: 10px 12px;
+}}
+
+.no-rail-group-hdr {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border-subtle);
+}}
+
+.no-kv-row {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 12px;
+}}
+
+.no-kv-row:last-child {{
+    border-bottom: none;
+    padding-bottom: 0;
+}}
+
+.no-composer-caption {{
+    font-size: 12px;
+    color: var(--text-muted);
+    padding-top: 8px;
+    margin-top: 6px;
+    border-top: 1px solid var(--border-subtle);
+}}
+
+/* Integrated chat composer polish inside workspace column */
+[data-testid="stChatInput"] {{
+    background: var(--bg-surface) !important;
+    border: 1px solid var(--border-strong) !important;
+    border-radius: var(--radius-card) !important;
+}}
+
+@media (max-width: 768px) {{
+    .no-copilot-pillars {{
+        grid-template-columns: 1fr;
+    }}
 }}
 
 .no-sidebar-brand {{
@@ -370,6 +490,13 @@ h2.no-section-title {{
     .no-kpi-grid,
     .no-kpi-grid-3 {{
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }}
+    [data-testid="stColumn"] [data-testid="stHorizontalBlock"] {{
+        flex-wrap: wrap !important;
+    }}
+    [data-testid="stColumn"] [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{
+        flex: 1 1 140px !important;
+        min-width: min(140px, 100%) !important;
     }}
     [data-baseweb="button-group"],
     [data-testid="stButtonGroup"],

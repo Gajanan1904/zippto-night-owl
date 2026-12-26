@@ -243,8 +243,127 @@ def sidebar_brand(title: str = "NIGHT OWL", tagline: str = "Ziptto Night Operati
 
 
 def chat_user_bubble(prompt_text: str) -> None:
-    """Render quiet right-aligned user prompt bubble in AI Analyst."""
-    _render_html(f'<div class="no-chat-user">{_esc(prompt_text)}</div>')
+    """Render quiet right-aligned user prompt bubble with explicit role tag in AI Analyst."""
+    _render_html(
+        f"""
+        <div class="no-chat-user-wrap">
+            <span class="no-chat-role">You</span>
+            <div class="no-chat-user">{_esc(prompt_text)}</div>
+        </div>
+        """
+    )
+
+
+def chat_assistant_header(
+    provider_used: str,
+    model_used: str,
+    tool_count: int,
+    unverified: bool = False,
+) -> None:
+    """Render compact assistant turn header distinguishing AI narrative cleanly."""
+    ic = svg_icon("alert_triangle" if unverified else "terminal", size=14, color=COLORS["warn"] if unverified else COLORS["ai_soft"])
+    meta_txt = (
+        "Unverified response · no tool data"
+        if unverified
+        else f"{provider_used} ({model_used}) · {tool_count} tool{'s' if tool_count != 1 else ''} executed"
+    )
+    _render_html(
+        f"""
+        <div class="no-chat-asst-hdr">
+            <span class="no-chat-asst-title">{ic}<span>NIGHT OWL Copilot</span></span>
+            <span class="no-chip">{_esc(meta_txt)}</span>
+        </div>
+        """
+    )
+
+
+def copilot_welcome_card(wh_mode: str, ai_available: bool, provider: str, model: str) -> None:
+    """Render balanced, factual empty-state copilot overview inside the conversation pane."""
+    wh_label = "Offline aggregate snapshot" if wh_mode == "offline" else "Live Neon PostgreSQL warehouse"
+    ai_label = f"{provider.title()} ({model}) ready" if ai_available else "Deterministic Tool Inspector active"
+    pillars = [
+        ("9 Allowlisted Tools", "Executive KPIs, hourly margin, city/store rank, experiment ITT, and scenarios."),
+        ("Zero PII or Raw SQL", "Customer IDs/emails and unallowlisted SQL queries are blocked pre-flight."),
+        ("Traceable Evidence", f"Currently reading from {wh_label}; {ai_label}."),
+    ]
+    pillar_html = "".join(
+        f'<div class="no-copilot-pillar"><div style="font-size:12px;font-weight:600;color:{COLORS["text_primary"]};margin-bottom:3px;">{_esc(t)}</div>'
+        f'<div style="font-size:12px;color:{COLORS["text_secondary"]};line-height:1.4;">{_esc(b)}</div></div>'
+        for t, b in pillars
+    )
+    ic = svg_icon("terminal", size=16, color=COLORS["accent"])
+    scope_tags = [
+        "Executive Unit Economics",
+        "Hourly & Night Window",
+        "City & Store Rank",
+        "Experiment ITT & CIs",
+        "What-If Scenarios",
+    ]
+    scope_html = "".join(f'<span class="no-chip">{_esc(lbl)}</span>' for lbl in scope_tags)
+    _render_html(
+        f"""
+        <div class="no-copilot-welcome">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <div style="display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:{COLORS['text_primary']};">
+                    {ic}<span>Ask Ziptto Night Operations Copilot</span>
+                </div>
+                {badge_html("Read-Only Grounded Q&A", tone="accent", icon_name="shield", chip=True)}
+            </div>
+            <p style="margin:0;font-size:13px;color:{COLORS['text_secondary']};line-height:1.5;">
+                Every quantitative claim is sourced from deterministic NIGHT OWL tools with explicit metric scope and statistical caveats. Choose a grouped prompt in the right rail or ask your own question below.
+            </p>
+            <div class="no-copilot-pillars">{pillar_html}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid {COLORS['border_subtle']};">
+                {scope_html}
+            </div>
+        </div>
+        """
+    )
+
+
+def rail_context_card(
+    provider: str,
+    model: str,
+    available: bool,
+    enabled: bool,
+    wh_mode: str,
+    tool_count: int,
+    outage_code: str = "",
+) -> None:
+    """Render clean aligned key-value provider and warehouse context inside the right rail."""
+    status_tone = "pos" if (available and not outage_code) else "warn"
+    status_txt = (
+        f"Runtime issue ({outage_code})"
+        if outage_code
+        else ("Ready" if available else ("Disabled" if not enabled else "Unavailable (Deterministic only)"))
+    )
+    wh_txt = "Offline snapshot" if wh_mode == "offline" else "Live Neon PostgreSQL"
+    _render_html(
+        f"""
+        <div>
+            <div class="no-kv-row"><span style="color:{COLORS['text_muted']};">Provider</span><span class="no-chip">{_esc(provider)} · {_esc(model)}</span></div>
+            <div class="no-kv-row"><span style="color:{COLORS['text_muted']};">AI Status</span>{badge_html(status_txt, tone=status_tone, icon_name="check_circle" if status_tone == "pos" else "alert_triangle")}</div>
+            <div class="no-kv-row"><span style="color:{COLORS['text_muted']};">Warehouse</span><span style="color:{COLORS['text_primary']};font-weight:500;">{_esc(wh_txt)}</span></div>
+            <div class="no-kv-row"><span style="color:{COLORS['text_muted']};">Tools &amp; Memory</span><span style="color:{COLORS['text_secondary']};">{tool_count} allowlisted · Last 2 turns</span></div>
+        </div>
+        """
+    )
+
+
+def rail_group_header(title: str, tag: str, tone: str = "neutral", icon_name: str = "info") -> None:
+    """Render compact category header with count pill inside right-rail prompt groups."""
+    spec = SEMANTIC_TONES.get(tone, SEMANTIC_TONES["neutral"])
+    ic = svg_icon(icon_name, size=14, color=spec["text"])
+    _render_html(
+        f"""
+        <div class="no-rail-group-hdr">
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:{COLORS['text_primary']};">
+                {ic}<span>{_esc(title)}</span>
+            </span>
+            {badge_html(tag, tone=tone, icon_name=icon_name, chip=True)}
+        </div>
+        """
+    )
 
 
 def evidence_chips_row(chips: list[dict[str, str]]) -> None:
