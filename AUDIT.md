@@ -1,0 +1,35 @@
+# NIGHT OWL — UI & Visual Hierarchy Audit (`Phase 0`)
+
+**Baseline:** Branch `feature/night-owl-ui-redesign` branched from `feature/night-owl-ai-analyst` (`e19adf5`, CI run `51944990731` passed). Runtime pinned at `streamlit==1.69.0`, `plotly==6.5.2`, `theme.*` keys verified via `streamlit.config.get_config_options()`.
+
+## 1. Per-Page Code Inventory
+
+| Page / Shell | File | Primary Widgets & Charts | Controls | Current Colour & Font Usage |
+|---|---|---|---|---|
+| App Shell & Nav | `streamlit_app/app.py` | `st.navigation`, 7 `st.Page`, sidebar alerts, banner | 1 button (`Refresh` / `Retry`) | `.streamlit/config.toml` (`#0F172A`, `#1E293B`, `#38BDF8`, system `sans serif`); `style.css` (`rgba(30,41,59,0.55)`); 8 emojis |
+| P1 Executive | `views/01_executive_overview.py` | 10 `st.metric`, `st.info` brief, 2 Plotly bars (waterfall, city), 2 `st.dataframe` + `expander` | 1 `selectbox` (Q1–Q12 inspector) | Inline `#0E3A2F`/`#34D399`/`#451A03` badge (`kpis.py`), `charts.py` `PALETTE`, ungrouped commas |
+| P2 Hourly Ops | `views/02_hourly_operations.py` | 4 `st.metric`, 3 grouped/relative `go.Bar`/`px.bar`, 1 `px.imshow` heatmap, 2 `st.dataframe` | 2 `multiselect`, 1 `toggle` (3) | `Tealgrn` heatmap scale, `#38BDF8`/`#94A3B8`/`#10B981`/`#EF4444` bars |
+| P3 City & Store | `views/03_city_performance.py` | 0–4 `st.metric`, 13-col & 12-col `st.dataframe`, 2 `px.line`, 1 `px.scatter` | 1 `selectbox` (`All Cities` + 4 cities) | Category rainbow scatter per city (`px.scatter` default), `#F59E0B` break-even dotted line |
+| P4 Cust & Exp | `views/04_customer_experiment.py` | 4 `st.metric`, `st.warning` stats, 3 `px.bar`, 4 `st.dataframe` + TOST `expander` | 1 `selectbox` (city segment filter) | Default Plotly category colors on `px.bar` segments; `#38BDF8` frequency bars; no CI whiskers |
+| P5 Simulator | `views/05_scenario_simulator.py` | 4 `st.metric`, 1 grouped `go.Bar`, 1 `st.dataframe`, governance caption | 1 `selectbox`, 2 `radio`, 7 `slider`, 1 `button` (11) | `PALETTE["day"]` (`#94A3B8`) vs `PALETTE["night"]` (`#38BDF8`); two-column split |
+| P6 Recs & Audit | `views/06_recommendations.py` | 5 bordered `st.container` (`###` headings), 1 `st.dataframe` (ETL audit) | 0 | Text-only `st.markdown` inside containers; no Accept/Reject state or impact metrics |
+| P7 AI Analyst | `views/07_ai_analyst.py` | 2 badges, `st.chat_message`, 1 evidence `expander`, 1 tool inspector `expander` | 9 starter `button`, 1 `button`, `chat_input`, 3 inspector controls (14) | `#1E293B`/`#60A5FA` badge; 4 inline semantic chip hexes; raw JSON tree output |
+
+## 2. Top Five Visual Weaknesses (`file:line`)
+
+1. **Fragmented slate styling & off-spec tokens:** [`streamlit_app/assets/style.css:9-26`](streamlit_app/assets/style.css#L9-L26) and [`.streamlit/config.toml:10-14`](.streamlit/config.toml#L10-L14) use `#0F172A`, translucent `rgba(30,41,59,0.55)`, and `#38BDF8` without Inter tabular-num font or unified token hierarchy; [`streamlit_app/components/kpis.py:19-35`](streamlit_app/components/kpis.py#L19-L35) hardcodes semantic badge hexes outside a central token module.
+2. **Student-project UI tells & metric clutter:** [`streamlit_app/app.py:102,125,144-153`](streamlit_app/app.py#L102) embeds 8 emojis in title, favicon, and nav; [`streamlit_app/views/01_executive_overview.py:50-73,100`](streamlit_app/views/01_executive_overview.py#L50-L73) renders 10 bare `st.metric` boxes across 3 rows with no unified unit/meaning subline.
+3. **Unbranded Plotly defaults & missing visual honesty:** [`streamlit_app/components/charts.py:19-37,113-121`](streamlit_app/components/charts.py#L19-L37) leaves default `plotly_dark` canvas, bottom legends, `Tealgrn` heatmap, and modebar enabled; [`streamlit_app/views/04_customer_experiment.py:114-124,198`](streamlit_app/views/04_customer_experiment.py#L114-L124) lacks 95% CI error whiskers on experiment diffs and uses multi-hue defaults.
+4. **Wide unprioritized tables & no tabular hierarchy:** [`streamlit_app/views/03_city_performance.py:52-87,117-150`](streamlit_app/views/03_city_performance.py#L52-L150) exposes 13-col and 12-col unpinned tables with international comma formatting (`%,.0f` instead of Indian grouping `₹1,23,456`) rather than prioritizing worst loss rows.
+5. **Unstructured AI Analyst & static Recommendations:** [`streamlit_app/views/07_ai_analyst.py:61-76,188-211`](streamlit_app/views/07_ai_analyst.py#L61-L76) scatters 9 starter buttons above chat and buries tool context instead of an 8/4 two-pane CFO workspace; [`streamlit_app/views/06_recommendations.py:22-33`](streamlit_app/views/06_recommendations.py#L22-L33) lacks interactive Accept/Reject portfolio tracking and formula expanders.
+
+## 3. Data Reality & Contrast Pre-Checks
+
+- **WCAG 2.1 Contrast Script Verification:** On `#111721` / `#161E2A`, `#E6EDF6` (`15.2:1`), `#9AA7B8` (`7.4:1`), `#7C8BA1` (`5.19:1` / `4.84:1`), `#10B981` (`7.1:1`), `#F59E0B` (`8.4:1`), and `#3B82F6` (`4.89:1` / `4.56:1`) all pass `>= 4.5:1`. Because `#EF4444` (`4.45:1` on `surface2`) and `#8B5CF6` (`4.24:1` on `surface`) fall below `4.5:1` for small text, `--neg-soft` (`#F87171`, `6.06–6.99:1`) and `--ai-soft` (`#A78BFA`, `6.16–7.11:1`) will be enforced for all small text/pills while `#EF4444`/`#8B5CF6` serve graphic bars/borders (`>= 3:1`).
+- **Dataset Boundaries Preserved (Zero Invented Data):** Warehouse holds **4 cities** (not 5+), **8 post-launch weeks** (`2026-09-28` to `2026-11-22`, plus Q1 16w total), `(hour_ist, city)` hourly rollups (no weekday×hour split), and `(segment, frequency)` customer totals (no monthly cohort matrix). All visuals will reflect actual schema grain honestly.
+
+## 4. Visual-Layer Scope & Baseline Metric Snapshot
+
+- **Files in edit scope ONLY:** `.streamlit/config.toml`, new `ui/` (`tokens.py`, `theme.py`, `formatters.py`, `charts.py`, `components.py`, `shell.py`, `assets/fonts/*.woff2`), `streamlit_app/app.py`, `streamlit_app/views/01..07_*.py`, and legacy shim/cleanup in `streamlit_app/components/{kpis,charts}.py` + `streamlit_app/assets/style.css` + `CHANGELOG.md`.
+- **Untouched guarantees:** Zero edits to `src/**`, `config/settings.py`, `sql/**`, `scripts/**`, `streamlit_app/services/{data_service,offline_fallback,simulator_service}.py`, `streamlit_app/data/offline_demo_snapshot.json`, AI tool schemas, or DB schemas.
+- **Before-Redesign Snapshot (`live` Neon warehouse, `scratch/before_ui_metric_snapshot.json`):** `P1`: `316,981` 16w orders, `16.89%` share, `29,343` night orders, `-₹631,513.43` net contrib (`-₹21.52/order`), Day `+₹14,030,313.76`, On-Time `80.31%`, Repeat `85.72%`; `P2`: worst allocated hour `0` (`-₹260,846.48`), best night hour `3` (`-₹64,243.29`), `55` zero-order slots; `P3`: worst total `Gurugram` (`-₹265,379.95`), worst/order `Hyderabad` (`-₹52.14`), best `Bengaluru` (`-₹17,815.72`), `SBEN01` `+₹636.62`; `P4`: `42,000` users, `+14.86%` lift (`p = 1.661e-10`), Var Contrib diff `-₹12.4774`, Day diff `+0.0326` (`p = 0.2752`); `P5`: Turnaround `+₹315,236.64` (`Δ +₹946,750.07`, BE `36.27`); `P6`: `5` recs, `6` audit rows; `P7`: `gemini/gemini-helium` (`9` tools).

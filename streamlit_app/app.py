@@ -14,7 +14,7 @@ if not sys.path or sys.path[0] != _project_root_str:
         sys.path.remove(_project_root_str)
     sys.path.insert(0, _project_root_str)
 
-_LOCAL_PACKAGE_PREFIXES: tuple[str, ...] = ("config", "src", "streamlit_app")
+_LOCAL_PACKAGE_PREFIXES: tuple[str, ...] = ("config", "src", "streamlit_app", "ui")
 _STAMP_ATTR = "_night_owl_module_stamps"
 
 
@@ -38,12 +38,7 @@ def _snapshot_stamp(project_root: Path) -> tuple[int, int] | None:
 
 
 def _sync_stale_project_modules(project_root: Path) -> bool:
-    """Evict stale cached project modules in warm Cloud containers after git pulls.
-
-    Streamlit Community Cloud re-executes app.py via git pull without restarting the
-    Python worker when requirements.txt is unchanged, leaving earlier revisions of
-    imported submodules in sys.modules.
-    """
+    """Evict stale cached project modules in warm Cloud containers after git pulls."""
     stamps: dict[str, tuple[int, int]] | None = getattr(sys, _STAMP_ATTR, None)
     loaded_local = [
         (name, mod)
@@ -96,12 +91,13 @@ def _record_project_module_stamps(project_root: Path) -> None:
 _stale_modules_refreshed = _sync_stale_project_modules(PROJECT_ROOT)
 
 import streamlit as st  # noqa: E402
+from ui.icons import brand_favicon_data_uri  # noqa: E402
 
 st.set_page_config(
-    page_title="NIGHT OWL | Ziptto Operations & Profitability Engine",
-    page_icon="🦉",
+    page_title="NIGHT OWL | Night Operations Intelligence",
+    page_icon=brand_favicon_data_uri(),
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 if _stale_modules_refreshed:
@@ -110,46 +106,26 @@ if _stale_modules_refreshed:
 
 from streamlit_app.components.kpis import render_page_data_source_banner  # noqa: E402
 from streamlit_app.services.data_service import resolve_warehouse_mode  # noqa: E402
+from ui.charts import ensure_plotly_template  # noqa: E402
+from ui.shell import render_shell_chrome  # noqa: E402
+from ui.theme import inject_theme  # noqa: E402
 
-css_path = Path(__file__).resolve().parent / "assets" / "style.css"
-if css_path.exists():
-    st.markdown(f"<style>{css_path.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
-
-if "night_owl_runtime_offline" in st.session_state:
-    # Re-probe live availability cleanly on explicit page reload / rerun
-    st.session_state.pop("night_owl_runtime_offline", None)
-
-mode, mode_msg = resolve_warehouse_mode()
-
-with st.sidebar:
-    st.title("🦉 NIGHT OWL")
-    st.caption("Ziptto Night Operations Intelligence & Profitability Decision Engine")
-    if mode == "live":
-        st.success(mode_msg)
-    else:
-        st.warning(mode_msg)
-        st.caption(
-            "Fallback uses verified aggregate views only (no raw orders, customer PII, or credentials)."
-        )
-    btn_label = "Retry Live Neon Connection" if mode == "offline" else "Refresh Cached Metrics"
-    if st.button(btn_label, width="stretch"):
-        st.cache_data.clear()
-        st.session_state.pop("night_owl_runtime_offline", None)
-        st.rerun()
-
-render_page_data_source_banner(mode, mode_msg if mode == "offline" else "")
+css_path = PROJECT_ROOT / "streamlit_app" / "assets" / "style.css"
+inject_theme()
+ensure_plotly_template()
+render_shell_chrome()
 
 pages = {
     "Executive Intelligence": [
-        st.Page("views/01_executive_overview.py", title="Executive Overview", icon="📊", default=True),
-        st.Page("views/02_hourly_operations.py", title="Hourly Operations", icon="🕒"),
-        st.Page("views/03_city_performance.py", title="City & Store Performance", icon="🏙️"),
-        st.Page("views/04_customer_experiment.py", title="Customers & Experiment", icon="🧪"),
+        st.Page("views/01_executive_overview.py", title="Executive Overview", icon=":material/monitoring:", default=True),
+        st.Page("views/02_hourly_operations.py", title="Hourly Operations", icon=":material/schedule:"),
+        st.Page("views/03_city_performance.py", title="City & Store Performance", icon=":material/location_city:"),
+        st.Page("views/04_customer_experiment.py", title="Customers & Experiment", icon=":material/science:"),
     ],
     "Decision Engine": [
-        st.Page("views/05_scenario_simulator.py", title="Scenario Simulator", icon="🎛️"),
-        st.Page("views/06_recommendations.py", title="Recommendations & Audit", icon="🧭"),
-        st.Page("views/07_ai_analyst.py", title="AI Analyst", icon="🤖"),
+        st.Page("views/05_scenario_simulator.py", title="Scenario Simulator", icon=":material/tune:"),
+        st.Page("views/06_recommendations.py", title="Recommendations & Audit", icon=":material/fact_check:"),
+        st.Page("views/07_ai_analyst.py", title="AI Analyst", icon=":material/terminal:"),
     ],
 }
 

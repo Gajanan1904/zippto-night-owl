@@ -7,8 +7,16 @@ gatherUsageStats = false
 
 [theme]
 base = "dark"
-primaryColor = "#38BDF8"
-backgroundColor = "#0F172A"
-secondaryBackgroundColor = "#1E293B"
-textColor = "#F8FAFC"
+primaryColor = "#3B82F6"
+backgroundColor = "#0A0E14"
+secondaryBackgroundColor = "#111721"
+textColor = "#E6EDF6"
+borderColor = "#1F2937"
+baseRadius = "8px"
 font = "sans serif"
+
+[theme.sidebar]
+backgroundColor = "#0D1219"
+secondaryBackgroundColor = "#111721"
+borderColor = "#1F2937"
+textColor = "#E6EDF6"
