@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from sqlalchemy.engine import Engine
 
 from src.analytics.city_analysis import get_city_scorecard
 from src.analytics.customer_analysis import get_customer_segment_summary
-from src.analytics.experiment_analysis import run_experiment_statistical_analysis
+from src.analytics.experiment_analysis import get_experiment_order_unit_economics
 from src.analytics.hourly_analysis import get_hourly_operations
 from src.analytics.store_analysis import get_store_performance
 from src.insights.discovery import get_basket_negative_margin_diagnostics
@@ -29,13 +30,22 @@ class BusinessRecommendation:
 
 def generate_evidence_based_recommendations(engine: Engine) -> list[BusinessRecommendation]:
     """Build actionable recommendations computed dynamically from verified database tables."""
-    city_df = get_city_scorecard(engine)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_city = pool.submit(get_city_scorecard, engine)
+        f_store = pool.submit(get_store_performance, engine)
+        f_hourly = pool.submit(get_hourly_operations, engine, night_only=True)
+        f_exp_unit = pool.submit(get_experiment_order_unit_economics, engine)
+        f_basket = pool.submit(get_basket_negative_margin_diagnostics, engine)
+        f_seg = pool.submit(get_customer_segment_summary, engine)
+
+        city_df = f_city.result()
+        store_df = f_store.result()
+        hourly_df = f_hourly.result()
+        exp_unit = f_exp_unit.result().set_index("experiment_group")
+        basket_df = f_basket.result()
+        seg_df = f_seg.result().set_index("customer_segment")
+
     night_cities = city_df[city_df["is_night"] == True].set_index("city")  # noqa: E712
-    store_df = get_store_performance(engine)
-    hourly_df = get_hourly_operations(engine, night_only=True)
-    exp_res = run_experiment_statistical_analysis(engine)
-    basket_df = get_basket_negative_margin_diagnostics(engine)
-    seg_df = get_customer_segment_summary(engine).set_index("customer_segment")
 
     # Extract verified figures
     total_night_contrib = float(night_cities["total_contribution"].sum())
@@ -54,7 +64,6 @@ def generate_evidence_based_recommendations(engine: Engine) -> list[BusinessReco
     total_night_orders = int(hourly_df["delivered_orders"].sum())
     hr3_share = int(hr3["delivered_orders"]) * 100.0 / total_night_orders
 
-    exp_unit = exp_res["order_unit_economics"].set_index("experiment_group")
     ctrl_vc_order = float(exp_unit.loc["control", "avg_var_contrib"])
     free_vc_order = float(exp_unit.loc["free_delivery", "avg_var_contrib"])
     ctrl_vc_total = float(exp_unit.loc["control", "total_var_contrib"])

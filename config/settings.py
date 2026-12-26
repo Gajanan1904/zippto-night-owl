@@ -32,7 +32,7 @@ def _read_streamlit_secret(key: str) -> str:
         if key in secrets:
             val = secrets[key]
             return str(val).strip() if val is not None else ""
-        for section in ("database", "postgres", "postgresql", "neon"):
+        for section in ("database", "postgres", "postgresql", "neon", "ai", "gemini", "groq", "openai"):
             if section in secrets:
                 sub = secrets[section]
                 if key in sub:
@@ -148,6 +148,13 @@ class Settings:
     enable_ai_narrative: bool
     openai_api_key: str
     openai_model: str
+    enable_ai_analyst: bool = True
+    ai_provider: str = "gemini"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-helium"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+    groq_timeout_seconds: int = 60
 
 
 def get_settings() -> Settings:
@@ -204,4 +211,11 @@ def get_settings() -> Settings:
         enable_ai_narrative=_get_config_value("ENABLE_AI_NARRATIVE", "false").lower() == "true",
         openai_api_key=_get_config_value("OPENAI_API_KEY", ""),
         openai_model=_get_config_value("OPENAI_MODEL", "gpt-4o-mini"),
+        enable_ai_analyst=_get_config_value("ENABLE_AI_ANALYST", "true").lower() == "true",
+        ai_provider=(_get_config_value("AI_PROVIDER", "gemini").strip().lower() or "gemini"),
+        gemini_api_key=_get_config_value("GEMINI_API_KEY", ""),
+        gemini_model=(_get_config_value("GEMINI_MODEL", "gemini-helium").strip() or "gemini-helium"),
+        groq_api_key=_get_config_value("GROQ_API_KEY", ""),
+        groq_model=(_get_config_value("GROQ_MODEL", "openai/gpt-oss-120b").strip() or "openai/gpt-oss-120b"),
+        groq_timeout_seconds=max(10, min(300, int(_get_config_value("GROQ_TIMEOUT_SECONDS", "60") or "60"))),
     )

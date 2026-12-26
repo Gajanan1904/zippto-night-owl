@@ -149,6 +149,7 @@ pages = {
     "Decision Engine": [
         st.Page("views/05_scenario_simulator.py", title="Scenario Simulator", icon="🎛️"),
         st.Page("views/06_recommendations.py", title="Recommendations & Audit", icon="🧭"),
+        st.Page("views/07_ai_analyst.py", title="AI Analyst", icon="🤖"),
     ],
 }
 

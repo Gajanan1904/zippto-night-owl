@@ -21,6 +21,8 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Neon endpoint host", re.compile(r"ep-[a-z0-9-]+\.[a-z0-9.-]*neon\.tech", re.IGNORECASE)),
     ("Neon credential token", re.compile(r"\bnpg_[A-Za-z0-9]{6,}\b")),
     ("PostgreSQL password URI", re.compile(r"postgres(?:ql)?://[^<\s:\"'{]+:(?![<{])[^<\s@\"'{]+@")),
+    ("Gemini API key literal", re.compile(r"\bAIza[0-9A-Za-z\-_]{20,}\b")),
+    ("OpenAI API key literal", re.compile(r"\bsk-[A-Za-z0-9\-_]{20,}\b")),
 )
 
 
