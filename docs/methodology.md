@@ -12,6 +12,6 @@
   3. Direct raw-file validation baselines
 
 ## 3. Responsible AI Usage & Verification Protocol
-- Any optional LLM summary layer only formats pre-computed verified PostgreSQL numbers passed in structured JSON context.
+- Both the optional executive summary helper (`src/insights/ai_narrative.py`) and the 9-tool read-only NIGHT OWL AI Analyst (`src/ai/`, defaulting to `gemini-helium` with selectable `groq`/`openai`) execute zero arbitrary SQL and format only pre-computed verified analytics or aggregate snapshot JSON.
 - Every analytical hypothesis, SQL query, and chart value is programmatically executed and reconciled against PostgreSQL before presentation.
 - See `reports/business_findings.md` for documented AI hypothesis verification, including an explicit example of an AI-induced methodological pitfall (naive timestamp/refund attribution or order-level denominator bias) detected and corrected by deterministic validation.

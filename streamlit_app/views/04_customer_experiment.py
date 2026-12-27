@@ -125,7 +125,7 @@ kpi_row(
             delta_text=f"• 21.5% vs 21.2% · p = {tests['conversion_p']:.3f} (>= 0.05)",
             tone="warn",
             meaning=f"CI [{conv_ci[0]:+.2f}, {conv_ci[1]:+.2f}] pp crosses zero (MDE ±{tests['conversion_mde_80_pp']:.2f} pp); lift came from repeat depth.",
-            icon_name="alert",
+            icon_name="alert_triangle",
         ),
         kpi_card(
             label="Day Spillover · Inconclusive",
@@ -133,7 +133,7 @@ kpi_row(
             delta_text=f"• Diff {tests['day_orders_diff']:+.4f}/user · p = {tests['day_orders_p']:.3f}",
             tone="warn",
             meaning=f"CI [{day_ci[0]:+.4f}, {day_ci[1]:+.4f}] · MDE ±{tests['day_orders_mde_80']:.4f} (±{tests['day_orders_mde_80_pct']:.1f}%). Non-sig != zero.",
-            icon_name="alert",
+            icon_name="alert_triangle",
         ),
     ],
     columns=4,

@@ -46,7 +46,7 @@ expected_env_var = _ENV_KEY_MAP.get(ai_status.provider, "GEMINI_API_KEY")
 page_header(
     title="AI Analyst",
     subtitle="Evidence-grounded executive Q&A executed strictly through nine read-only warehouse tools",
-    status_label="Offline snapshot" if wh_mode == "offline" else "Live · Neon Warehouse",
+    status_label="Offline snapshot" if wh_mode == "offline" else "Live · Neon PostgreSQL",
     status_tone="warn" if wh_mode == "offline" else "pos",
     status_icon="wifi_off" if wh_mode == "offline" else "database",
     secondary_label=(
@@ -372,8 +372,10 @@ with st.container(border=True):
 
 if st.session_state["ai_analyst_turns"]:
     with st.container(border=True):
-        rail_group_header("Session Tool Trace", f"{len(st.session_state['ai_analyst_turns'])} turns", tone="neutral", icon_name="activity")
-        for turn_i, turn_obj in enumerate(st.session_state["ai_analyst_turns"][-4:], start=1):
+        all_turns = st.session_state["ai_analyst_turns"]
+        rail_group_header("Session Tool Trace", f"{len(all_turns)} turns", tone="neutral", icon_name="activity")
+        start_turn = max(1, len(all_turns) - 3)
+        for turn_i, turn_obj in enumerate(all_turns[-4:], start=start_turn):
             r_obj: AIAnalystTurnResult = turn_obj["result"]  # type: ignore[assignment]
             t_names = ", ".join(t["tool_name"] for t in r_obj.tool_trace) or r_obj.refusal_category or "none"
             st.caption(f"Turn {turn_i}: `{t_names}`")

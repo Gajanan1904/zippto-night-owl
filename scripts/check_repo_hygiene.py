@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PYTHON_DIRS = ("config", "src", "streamlit_app", "tests", "scripts")
+PYTHON_DIRS = ("config", "src", "streamlit_app", "ui", "tests", "scripts")
 UI_ENTRYPOINTS = [
     ROOT / "streamlit_app" / "app.py",
     *sorted((ROOT / "streamlit_app" / "views").glob("*.py")),
@@ -111,7 +111,7 @@ def check_streamlit_no_runtime_pyspark() -> list[str]:
                 errors.append(
                     f"Runtime PySpark import '{mod}' reachable from Streamlit UI in {current.relative_to(ROOT)}"
                 )
-            elif mod.startswith(("config.", "src.", "streamlit_app.")):
+            elif mod.startswith(("config.", "src.", "streamlit_app.", "ui.")):
                 target = _module_to_path(mod)
                 if target and target not in visited:
                     queue.append(target)
@@ -193,10 +193,71 @@ def check_offline_snapshot_and_privacy() -> list[str]:
     return errors
 
 
+def check_ui_icons() -> list[str]:
+    """Deterministically verify every referenced Lucide SVG icon name exists in `ui.icons._PATHS`."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from ui.icons import _PATHS
+    from ui.tokens import SEMANTIC_TONES
+
+    known = set(_PATHS.keys())
+    errors: list[str] = []
+
+    for tone, spec in SEMANTIC_TONES.items():
+        ic = spec.get("icon", "")
+        if ic not in known:
+            errors.append(f"Unknown icon {ic!r} in ui.tokens.SEMANTIC_TONES[{tone!r}]")
+
+    icon_kw_names = {"icon_name", "status_icon", "secondary_icon"}
+    for base_dir in ("streamlit_app", "ui"):
+        for py_path in sorted((ROOT / base_dir).rglob("*.py")):
+            if "__pycache__" in py_path.parts:
+                continue
+            rel = py_path.relative_to(ROOT)
+            src = py_path.read_text(encoding="utf-8")
+            tree = ast.parse(src, filename=str(py_path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    func_name = (
+                        node.func.id
+                        if isinstance(node.func, ast.Name)
+                        else (node.func.attr if isinstance(node.func, ast.Attribute) else "")
+                    )
+                    if func_name == "svg_icon" and node.args and isinstance(node.args[0], ast.Constant):
+                        ic_val = node.args[0].value
+                        if isinstance(ic_val, str) and ic_val not in known:
+                            errors.append(f"Missing icon {ic_val!r} in {rel}:{node.lineno}")
+                    for kw in node.keywords:
+                        if kw.arg in icon_kw_names and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                            if kw.value.value not in known:
+                                errors.append(f"Missing icon {kw.value.value!r} in {rel}:{kw.lineno}")
+                elif isinstance(node, ast.Dict):
+                    for k_node, v_node in zip(node.keys, node.values):
+                        if (
+                            isinstance(k_node, ast.Constant)
+                            and k_node.value == "icon"
+                            and isinstance(v_node, ast.Constant)
+                            and isinstance(v_node.value, str)
+                            and v_node.value not in known
+                        ):
+                            errors.append(f"Missing icon {v_node.value!r} in {rel}:{v_node.lineno}")
+    return errors
+
+
 def check_secrets_across_repo() -> list[str]:
     errors: list[str] = []
-    scan_roots = ("config", "src", "streamlit_app", "tests", "scripts", "docs", "reports", "notebooks", "sql", "powerbi", ".github")
-    candidates: list[Path] = [ROOT / "README.md", ROOT / ".env.example"]
+    scan_roots = ("config", "src", "streamlit_app", "ui", "tests", "scripts", "docs", "reports", "notebooks", "sql", "powerbi", ".github")
+    candidates: list[Path] = [
+        p
+        for p in (
+            ROOT / "README.md",
+            ROOT / ".env.example",
+            ROOT / "AUDIT.md",
+            ROOT / "PLAN.md",
+            ROOT / "CHANGELOG.md",
+        )
+        if p.exists()
+    ]
     for rel in scan_roots:
         p = ROOT / rel
         if p.exists():
@@ -241,6 +302,7 @@ def main() -> int:
     all_errors: list[str] = []
     all_errors.extend(check_syntax_and_compile(py_files))
     all_errors.extend(check_streamlit_no_runtime_pyspark())
+    all_errors.extend(check_ui_icons())
     all_errors.extend(check_notebooks())
     all_errors.extend(check_offline_snapshot_and_privacy())
     all_errors.extend(check_secrets_across_repo())
@@ -254,7 +316,7 @@ def main() -> int:
 
     print(
         f"REPOSITORY HYGIENE CHECKS PASSED: {len(py_files)} Python files compiled, "
-        "0 runtime PySpark imports in UI, 3 notebooks verified, privacy/secret scan clean."
+        "0 runtime PySpark imports in UI, all SVG icons verified, 3 notebooks verified, privacy/secret scan clean."
     )
     return 0
 

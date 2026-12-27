@@ -306,6 +306,26 @@ def make_store_utilisation_quadrant_scatter(store_df: pd.DataFrame, selected_cit
     healthy = df[df["net_contrib_per_order"] >= 0]
     loss = df[df["net_contrib_per_order"] < 0]
 
+    # Radial pixel callout offsets keep tight clusters (HYD/GUR, MUM, BLR) 100% legible without overlap
+    label_offsets: dict[str, tuple[int, int]] = {
+        "SHYD03": (-28, -34),
+        "SGUR02": (42, -32),
+        "SGUR03": (60, -14),
+        "SGUR01": (64, 2),
+        "SGUR00": (64, 16),
+        "SHYD01": (-58, -16),
+        "SHYD00": (-62, -2),
+        "SHYD02": (-54, 14),
+        "SMUM02": (36, -12),
+        "SMUM01": (-44, -14),
+        "SMUM03": (28, 20),
+        "SMUM00": (-44, 14),
+        "SBEN01": (40, -10),
+        "SBEN00": (44, 14),
+        "SBEN02": (6, 26),
+        "SBEN03": (-40, -14),
+    }
+
     fig = go.Figure()
     if not loss.empty:
         loss_colors = [
@@ -317,24 +337,21 @@ def make_store_utilisation_quadrant_scatter(store_df: pd.DataFrame, selected_cit
                 name="Loss-making (<₹0)",
                 x=loss["avg_orders_per_night"],
                 y=loss["net_contrib_per_order"],
-                mode="markers+text",
-                text=loss["store_id"],
-                textposition="top center",
-                textfont=dict(size=10, color=COLORS["text_secondary"]),
+                mode="markers",
                 marker=dict(
                     size=12,
                     color=loss_colors,
                     line=dict(width=1, color=COLORS["border_subtle"]),
                 ),
                 customdata=[
-                    [str(r["city"]), int(r["total_night_orders"]), inr(float(r["total_contribution"]), 0), f"{float(r['breakeven_orders_per_night']):.1f}"]
+                    [str(r["store_id"]), str(r["city"]), int(r["total_night_orders"]), inr(float(r["total_contribution"]), 0), f"{float(r['breakeven_orders_per_night']):.1f}"]
                     for _, r in loss.iterrows()
                 ],
                 hovertemplate=(
-                    "<b>%{text} (%{customdata[0]})</b><br>"
-                    "Avg/Night: %{x:.2f} orders (BE: %{customdata[3]})<br>"
+                    "<b>%{customdata[0]} (%{customdata[1]})</b><br>"
+                    "Avg/Night: %{x:.2f} orders (BE: %{customdata[4]})<br>"
                     "Net/Order: ₹%{y:,.2f}<br>"
-                    "Total Contrib: %{customdata[2]} (%{customdata[1]:,} orders)<extra></extra>"
+                    "Total Contrib: %{customdata[3]} (%{customdata[2]:,} orders)<extra></extra>"
                 ),
             )
         )
@@ -344,10 +361,7 @@ def make_store_utilisation_quadrant_scatter(store_df: pd.DataFrame, selected_cit
                 name="Profitable (≥₹0)",
                 x=healthy["avg_orders_per_night"],
                 y=healthy["net_contrib_per_order"],
-                mode="markers+text",
-                text=healthy["store_id"],
-                textposition="top center",
-                textfont=dict(size=10, color=COLORS["pos_soft"]),
+                mode="markers",
                 marker=dict(
                     size=14,
                     color=COLORS["pos"],
@@ -355,35 +369,56 @@ def make_store_utilisation_quadrant_scatter(store_df: pd.DataFrame, selected_cit
                     line=dict(width=1, color=COLORS["bg_canvas"]),
                 ),
                 customdata=[
-                    [str(r["city"]), int(r["total_night_orders"]), inr(float(r["total_contribution"]), 0), f"{float(r['breakeven_orders_per_night']):.1f}"]
+                    [str(r["store_id"]), str(r["city"]), int(r["total_night_orders"]), inr(float(r["total_contribution"]), 0), f"{float(r['breakeven_orders_per_night']):.1f}"]
                     for _, r in healthy.iterrows()
                 ],
                 hovertemplate=(
-                    "<b>%{text} (%{customdata[0]})</b><br>"
-                    "Avg/Night: %{x:.2f} orders (BE: %{customdata[3]})<br>"
+                    "<b>%{customdata[0]} (%{customdata[1]})</b><br>"
+                    "Avg/Night: %{x:.2f} orders (BE: %{customdata[4]})<br>"
                     "Net/Order: ₹%{y:,.2f}<br>"
-                    "Total Contrib: %{customdata[2]} (%{customdata[1]:,} orders)<extra></extra>"
+                    "Total Contrib: %{customdata[3]} (%{customdata[2]:,} orders)<extra></extra>"
                 ),
             )
         )
 
-    min_x = min(float(df["avg_orders_per_night"].min()) - 4, 18.0)
-    max_x = max(float(df["avg_orders_per_night"].max()) + 6, 54.0)
-    min_y = min(float(df["net_contrib_per_order"].min()) - 8, -62.0)
-    max_y = max(float(df["net_contrib_per_order"].max()) + 10, 12.0)
+    min_x = min(float(df["avg_orders_per_night"].min()) - 5, 16.5)
+    max_x = max(float(df["avg_orders_per_night"].max()) + 7, 55.0)
+    min_y = min(float(df["net_contrib_per_order"].min()) - 12, -66.0)
+    max_y = max(float(df["net_contrib_per_order"].max()) + 16, 18.0)
 
     fig.add_hline(y=0, line_dash="dash", line_color=COLORS["border_strong"], line_width=1.2)
     fig.add_vline(x=be_x, line_dash="dot", line_color=COLORS["warn"], line_width=1.2)
 
+    for _, r in df.iterrows():
+        sid = str(r["store_id"])
+        ax, ay = label_offsets.get(sid, (0, -18))
+        is_pos = float(r["net_contrib_per_order"]) >= 0
+        is_dim = selected_city is not None and str(r["city"]) != selected_city and not is_pos
+        fig.add_annotation(
+            x=float(r["avg_orders_per_night"]),
+            y=float(r["net_contrib_per_order"]),
+            text=sid,
+            showarrow=True,
+            arrowhead=0,
+            arrowwidth=1,
+            arrowcolor=COLORS["border_strong"],
+            ax=ax,
+            ay=ay,
+            font=dict(
+                size=10,
+                color=COLORS["pos_soft"] if is_pos else (COLORS["text_muted"] if is_dim else COLORS["text_secondary"]),
+            ),
+        )
+
     quad_font = dict(size=11, color=COLORS["text_muted"])
-    fig.add_annotation(x=max_x - 1, y=max_y - 1, text="SCALE (High Vol · Profitable)", showarrow=False, xanchor="right", yanchor="top", font=quad_font)
-    fig.add_annotation(x=min_x + 1, y=max_y - 1, text="REVIEW (Low Vol · Profitable)", showarrow=False, xanchor="left", yanchor="top", font=quad_font)
-    fig.add_annotation(x=max_x - 1, y=min_y + 1, text="FIX (High Vol · Loss)", showarrow=False, xanchor="right", yanchor="bottom", font=quad_font)
-    fig.add_annotation(x=min_x + 1, y=min_y + 1, text="EXIT / CONSOLIDATE (Low Vol · Loss)", showarrow=False, xanchor="left", yanchor="bottom", font=dict(size=11, color=COLORS["neg_soft"]))
+    fig.add_annotation(x=max_x - 0.8, y=max_y - 0.8, text="SCALE (High Vol · Profitable)", showarrow=False, xanchor="right", yanchor="top", font=quad_font)
+    fig.add_annotation(x=min_x + 0.8, y=max_y - 0.8, text="REVIEW (Low Vol · Profitable)", showarrow=False, xanchor="left", yanchor="top", font=quad_font)
+    fig.add_annotation(x=max_x - 0.8, y=min_y + 0.8, text="FIX (High Vol · Loss)", showarrow=False, xanchor="right", yanchor="bottom", font=quad_font)
+    fig.add_annotation(x=min_x + 0.8, y=min_y + 0.8, text="EXIT / CONSOLIDATE (Low Vol · Loss)", showarrow=False, xanchor="left", yanchor="bottom", font=dict(size=11, color=COLORS["neg_soft"]))
 
     fig.update_xaxes(title_text="Observed Avg Orders / Store-Night", range=[min_x, max_x])
     fig.update_yaxes(title_text="Net Contribution / Order (₹)", range=[min_y, max_y])
-    return prepare_figure(fig, height=340, show_legend=True)
+    return prepare_figure(fig, height=360, show_legend=True)
 
 
 def make_scenario_bridge_chart(sim: Any) -> go.Figure:
@@ -433,9 +468,13 @@ def make_recommendations_quadrant(items: list[dict[str, Any]]) -> go.Figure:
     fig = go.Figure()
     for name, subset, clr in (
         ("P0 Immediate", p0, COLORS["accent"]),
-        ("P1 High-Impact", other, COLORS["neutral_data"]),
+        ("P1 / P2 High-Leverage", other, COLORS["neutral_data"]),
     ):
         if subset:
+            positions = [
+                "top left" if "Audit Night Refunds" in str(it["short_label"]) else "top center"
+                for it in subset
+            ]
             fig.add_trace(
                 go.Scatter(
                     name=name,
@@ -443,14 +482,14 @@ def make_recommendations_quadrant(items: list[dict[str, Any]]) -> go.Figure:
                     y=[it["impact_8w_lakh"] for it in subset],
                     mode="markers+text",
                     text=[it["short_label"] for it in subset],
-                    textposition="top center",
+                    textposition=positions,
                     textfont=dict(size=11, color=COLORS["text_primary"]),
                     marker=dict(size=12, color=clr, line=dict(width=1, color=COLORS["bg_canvas"])),
                     hovertemplate="<b>%{text}</b><br>Effort: %{x:.1f}/5<br>8w Lever Scope: ₹%{y:.2f} L<extra></extra>",
                 )
             )
     fig.update_xaxes(title_text="Operational Effort (1 = Pricing Toggle, 5 = Infra Shift)", range=[0.4, 5.1], dtick=1)
-    fig.update_yaxes(title_text="8-Week Lever Scope (₹ Lakhs)", range=[0, 6.7])
+    fig.update_yaxes(title_text="8-Week Lever Scope (₹ Lakhs)", range=[-0.5, 6.8])
     return prepare_figure(fig, height=290, show_legend=True)
 
 

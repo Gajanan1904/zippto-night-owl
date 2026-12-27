@@ -52,6 +52,9 @@ jobs:
           from src.analytics import experiment_analysis
           from streamlit_app.services import offline_fallback, data_service
           from streamlit_app.components import kpis, charts
+          from ui import charts as ui_charts, components as ui_components, icons as ui_icons, shell as ui_shell, theme as ui_theme, tokens as ui_tokens
+          ui_icons.brand_favicon_data_uri()
+          ui_tokens.verify_palette_contrast()
           mode, msg = data_service.resolve_warehouse_mode()
           assert mode == 'offline', f'Expected offline mode, got {mode}: {msg}'
           snap = offline_fallback.offline_executive_kpis()

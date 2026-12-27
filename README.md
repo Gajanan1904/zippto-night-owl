@@ -2,6 +2,10 @@
 
 Production-grade **PySpark + PostgreSQL (Neon Cloud) + Streamlit + Power BI** business intelligence and unit-economics decision platform built for the **Ziptto Night Owl** hackathon (`zippto_night_owl_v1.1`).
 
+- **Live Deployed App:** https://zippto-night-nightowl-analytics.streamlit.app
+- **Public Repository:** https://github.com/Gajanan1904/zippto-night-owl
+- **Project Report (PDF):** [reports/NIGHT_OWL_Project_Report.pdf](reports/NIGHT_OWL_Project_Report.pdf)
+
 NIGHT OWL evaluates whether late-night grocery delivery (`00:00–04:00 IST`) is economically sustainable across four cities (**Bengaluru**, **Mumbai**, **Gurugram**, **Hyderabad**), answers all 12 mandatory analytical questions in SQL & PySpark, and equips leadership with an interactive scenario simulator and CFO turnaround plan.
 
 ---
@@ -14,7 +18,7 @@ NIGHT OWL evaluates whether late-night grocery delivery (`00:00–04:00 IST`) is
   - **City Asymmetry:** **Hyderabad** (`-₹52.14/order`) and **Gurugram** (`-₹50.65/order`) drive **`83.8%`** of night losses, while Bengaluru store `SBEN01` is already net profitable (`+₹636.62` net contribution at `46.21` orders/night).
   - **Habit & Experiment Paradox:** Night customer repeat rate (`≥ 2` orders) is **`85.72%`**. The `free_delivery` ITT experiment (`42,000` assigned users) lifted night orders/user by **`+14.86%`** (`0.7467` vs `0.6501`, Welch `t = 6.39`, `p = 1.66e-10`) with no statistically significant difference in day orders (`+0.0326`, Welch `p = 0.275`, 95% CI `[-0.0260, +0.0912]`, 80%-power MDE `±0.0838` or `±2.45%`; non-significance does not rule out small cannibalization), yet eroded **`-₹255,349`** in variable contribution (`₹27.82` vs `₹40.30/user`) and produced **`33.31%`** negative-margin orders when stacked with promos.
   - **Turnaround Simulation (Modelled):** Combining a reinstated `₹25` delivery fee, consolidation from `16` to `12` night stores, and elimination of promo stacking flips 8-week modelled night contribution from `-₹631,513` to **`+₹315,263`** (`+₹10.74/order`, assuming observed demand retention).
-- **Full Reports:** See [reports/cfo_memo.md](reports/cfo_memo.md), [reports/business_findings.md](reports/business_findings.md), and [reports/data_quality_report.md](reports/data_quality_report.md).
+- **Full Reports:** See [Project Report (PDF)](reports/NIGHT_OWL_Project_Report.pdf), [reports/cfo_memo.md](reports/cfo_memo.md), [reports/business_findings.md](reports/business_findings.md), and [reports/data_quality_report.md](reports/data_quality_report.md).
 
 ---
 
@@ -58,7 +62,7 @@ NIGHT OWL evaluates whether late-night grocery delivery (`00:00–04:00 IST`) is
   └──────────────────────────────────────────────────────────────────────┘
        │
        ├──► PostgreSQL `reporting.*` Views ──► Power BI Desktop (6-page CFO pack)
-       └──► Streamlit Multi-Page Decision Engine (`streamlit_app/`, Neon + Cloud ready)
+       └──► Streamlit 7-Page Decision Engine (`streamlit_app/`, `ui/`, Neon + Cloud ready)
 ```
 
 Detailed documentation: [docs/architecture.md](docs/architecture.md) · [docs/data_dictionary.md](docs/data_dictionary.md) · [docs/methodology.md](docs/methodology.md) · [docs/assumptions.md](docs/assumptions.md)
@@ -74,7 +78,7 @@ Detailed documentation: [docs/architecture.md](docs/architecture.md) · [docs/da
 | **ETL Engine** | PySpark (Local Mode) | `4.1.4` | Schema-enforced Bronze/Silver/Gold Parquet pipeline (`requirements-etl.txt`) |
 | **Warehouse** | PostgreSQL / Neon | `18.3` / `18.7` | Normalized `raw`, `staging`, `analytics`, `reporting` schemas (`sslmode=require`) |
 | **DB Connectors** | SQLAlchemy / psycopg / PgJDBC | `2.0.48` / `3.3.11` / `42.7.15` | Transactional DDL, `COPY` migration & pooled `st.secrets`/env queries |
-| **Decision App** | Streamlit + Plotly | `1.69.0` + `6.5.2` | 6-page interactive BI & Scenario Simulator (`st.navigation`) |
+| **Decision App** | Streamlit + Plotly | `1.69.0` + `6.5.2` | 7-page interactive BI, Scenario Simulator & AI Analyst (`st.navigation`) |
 | **BI Dashboard** | Power BI Desktop | `2.161.851.0` | CFO pack consuming `reporting.*` views with explicit DAX |
 | **Testing & Stats** | pytest + SciPy / Statsmodels | `8.3.5` / `1.15.2` / `0.14.4` | Automated cleaning, financial, SQL & parity checks (`requirements-etl.txt`) |
 
@@ -84,6 +88,7 @@ Detailed documentation: [docs/architecture.md](docs/architecture.md) · [docs/da
 
 ```text
 zippto-night-owl/
+├── .github/workflows/  # CI workflow (hygiene, AST/PySpark-free UI & pytest)
 ├── .streamlit/         # Theme, headless server & telemetry settings (config.toml)
 ├── config/             # Env + Streamlit Cloud secrets settings & logger config
 ├── data/               # Raw (user-supplied, gitignored), processed/, gold/ skeletons
@@ -91,9 +96,9 @@ zippto-night-owl/
 ├── jars/               # Place postgresql-42.7.15.jar here if running JDBC locally
 ├── notebooks/          # Exploratory, data quality & advanced analysis notebooks
 ├── powerbi/            # 6-page Power BI setup guide, DAX library & view mapping
-├── reports/            # Executive CFO memo, business findings, QA audit report
-├── screenshots/        # Verified screenshots across all 6 Streamlit pages
-├── scripts/            # Static hygiene, UI-import, notebook & privacy CI checks
+├── reports/            # Project Report (PDF), CFO memo, business findings, QA audit report
+├── screenshots/        # Verified screenshots across all 7 Streamlit pages (1440×900)
+├── scripts/            # Static hygiene, UI-import, icon, notebook & privacy CI checks
 ├── sql/                # 01_data_validation.sql .. 04_reporting_views.sql
 ├── src/
 │   ├── ingestion/      # Schema-enforced Bronze CSV/JSON loaders
@@ -101,13 +106,18 @@ zippto-night-owl/
 │   ├── transformations/# Feature engineering, unit economics, store-nights, ITT
 │   ├── database/       # DDL schema, migrations, Neon COPY migration & loader
 │   ├── analytics/      # 12 mandatory questions, hourly/city/store/customer/ITT & validation
-│   ├── ai/             # Gemini Helium / OpenAI allowlisted tools, guardrails & REST analyst
+│   ├── ai/             # Gemini Helium / Groq / OpenAI allowlisted tools & guardrails
 │   ├── insights/       # Automated discovery, recommendations & grounded brief helper
 │   └── utils/          # Constants & Spark session helpers
 ├── streamlit_app/      # Modular st.navigation app + views/ + components/ + services/
-├── tests/              # Automated pytest unit, financial, SQL & parity test suite
+├── ui/                 # Shared dark design system: tokens, fonts, icons, charts, shell
+├── tests/              # Automated pytest unit, financial, AI, UI & parity test suite
 ├── .env.example        # Safe configuration template (no credentials committed)
 ├── .gitignore          # Excludes .env, secrets.toml, raw data, Parquet outputs, venv & logs
+├── AUDIT.md            # Pre-redesign visual hierarchy audit & baseline snapshot record
+├── CHANGELOG.md        # UI redesign changelog (Stages P0–P2 & Page 7 copilot polish)
+├── LICENSE             # MIT License
+├── PLAN.md             # Staged UI redesign implementation blueprint
 ├── pytest.ini
 ├── requirements.txt    # Lean Streamlit + Neon PostgreSQL Cloud runtime dependencies
 ├── requirements-etl.txt# Full PySpark ETL & pytest suite dependencies
@@ -187,23 +197,23 @@ For **Power BI Desktop**, connect to PostgreSQL (`reporting.*` views deployed by
 
 NIGHT OWL includes a grounded conversational BI assistant ([07_ai_analyst.py](streamlit_app/views/07_ai_analyst.py)) under **Decision Engine → AI Analyst**, built strictly with Python stdlib HTTPS (`urllib.request`) so [requirements.txt](requirements.txt) requires zero extra dependencies.
 
-- **Model Choice & Configuration:** Defaults to **Google Gemini Helium** (`AI_PROVIDER=gemini`, `GEMINI_MODEL=gemini-helium`, `ENABLE_AI_ANALYST=true`) via Google AI Studio / Gemini Developer API (`v1beta/models/gemini-helium:generateContent` with `x-goog-api-key` header and structured JSON synthesis), with optional OpenAI support (`AI_PROVIDER=openai`, `OPENAI_MODEL=gpt-4o-mini`).
+- **Model Choice & Configuration:** Defaults to **Google Gemini Helium** (`AI_PROVIDER=gemini`, `GEMINI_MODEL=gemini-helium`, `ENABLE_AI_ANALYST=true`) via Google AI Studio / Gemini Developer API (`v1beta/models/gemini-helium:generateContent` with `x-goog-api-key` header and structured JSON synthesis), with optional Groq (`AI_PROVIDER=groq`, `GROQ_MODEL=openai/gpt-oss-120b`) and OpenAI (`AI_PROVIDER=openai`, `OPENAI_MODEL=gpt-4o-mini`) support configured strictly via env/`.env` or Streamlit Cloud Secrets.
 - **9 Read-Only Allowlisted Analytical Tools ([tools.py](src/ai/tools.py)):** The LLM never writes or executes arbitrary SQL and never receives DB credentials. Every analytical query runs through validated wrappers over Neon PostgreSQL (`live_postgresql`) or the privacy-safe aggregate snapshot (`offline_aggregate_snapshot`), covering executive KPIs (`Q1–Q12`), cities, hourly operations, store-night break-even, aggregate customer cohorts, ITT experiment inference (Welch + 2,000-rep bootstrap + MDE + exploratory TOST), negative-margin/refund diagnostics, P0–P2 recommendations, and the deterministic Scenario Simulator.
 - **Guardrails & Outage Honesty ([guardrails.py](src/ai/guardrails.py) & [provider.py](src/ai/provider.py)):**
   - **Pre-flight privacy & SQL blocks:** Automatically refuses PII (`customer_id`, email, order ID lists) and raw SQL/credential probes before calling any provider.
-  - **Zero fabricated answers:** If `GEMINI_API_KEY` is missing, `ENABLE_AI_ANALYST=false`, or the API returns HTTP `429`/network errors, the page displays an explicit **`AI Provider Unavailable`** status card alongside a working **Deterministic Tool Inspector** so verified figures remain inspectable without synthetic AI text.
+  - **Zero fabricated answers:** If `GEMINI_API_KEY` is missing, `ENABLE_AI_ANALYST=false`, or the API returns HTTP `429`/network errors, the page displays an explicit **`AI provider not configured`** / **`AI provider request failed`** alert alongside the working **Deterministic Tool Inspector** so verified figures remain inspectable without synthetic AI text.
   - **Epistemic & statistical discipline:** Separates `OBSERVED HISTORICAL`, `EXPERIMENT ITT`, `MODELLED ESTIMATE`, and `DATA GAP` badges; preserves non-equivalence warnings (`p = 0.275` on day orders does **not** prove zero cannibalization); and explicitly notes fixed-volume simulator assumptions and missing dataset fields (SKUs, weather, competitor pricing, store coordinates).
 
 ---
 
 ## Outage Resilience, Reproducible Notebooks & CI
 
-- **Neon Primary + Privacy-Safe Outage Fallback:** Live Neon queries are cached for `300s` (`streamlit_app/services/data_service.py`) alongside a `20s` health probe. If Neon is temporarily unavailable or `NIGHT_OWL_FORCE_OFFLINE=true`, the dashboard automatically switches to pre-aggregated metrics in `streamlit_app/data/offline_demo_snapshot.json` (zero customer IDs, order IDs, emails, or credentials), displays an unmistakable **`DEMO / OFFLINE FALLBACK`** banner on every page, and recovers live mode automatically once connectivity returns.
+- **Neon Primary + Privacy-Safe Outage Fallback:** Live Neon queries are cached for `300s` (`streamlit_app/services/data_service.py`) alongside a `20s` health probe. If Neon is temporarily unavailable or `NIGHT_OWL_FORCE_OFFLINE=true`, the dashboard automatically switches to pre-aggregated metrics in `streamlit_app/data/offline_demo_snapshot.json` (zero customer IDs, order IDs, emails, or credentials), displays an unmistakable **`Offline snapshot mode`** banner on every page, and recovers live mode automatically once connectivity returns.
 - **Reproducible Notebooks (`notebooks/`):**
   - [01_data_exploration.ipynb](notebooks/01_data_exploration.ipynb): Schema overview, mandatory Q1–Q7 metrics, hourly night profitability, and city scorecard.
   - [02_data_quality.ipynb](notebooks/02_data_quality.ipynb): ETL audit log, UTC/IST boundary verification, deduplication breakdown, FK integrity, and live-vs-snapshot reconciliation.
   - [03_advanced_analysis.ipynb](notebooks/03_advanced_analysis.ipynb): Zero-safe store-night break-even, sub-₹296 basket economics, Welch + 2,000-rep bootstrap ITT stats, MDE, and exploratory post-hoc TOST cannibalization sensitivity.
-- **Automated CI (`.github/workflows/ci.yml`):** On every push/PR, GitHub Actions installs Eclipse Temurin JDK 17 + `requirements-etl.txt`, enforces zero runtime `pyspark` imports in UI modules via `scripts/check_repo_hygiene.py`, validates notebooks and secret/PII exclusion, and executes `pytest` completely offline without database credentials.
+- **Automated CI (`.github/workflows/ci.yml`):** On every push/PR, GitHub Actions installs Eclipse Temurin JDK 17 + `requirements-etl.txt`, enforces zero runtime `pyspark` imports across both `streamlit_app/` and `ui/` via `scripts/check_repo_hygiene.py`, validates icons, notebooks, and secret/PII exclusion, and executes `pytest` completely offline without database credentials.
 
 ---
 
