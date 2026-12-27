@@ -85,16 +85,16 @@ _META_BY_SCOPE: dict[str, dict[str, object]] = {
         "page_label": "View Hourly Loss Chart",
         "formula": "03:00–03:59 IST captures 10.1% of volume (2,963 orders) and 44/55 zero-order store-night-hour slots (-₹64,243 allocated).",
     },
-    "Retention & Market Expansion": {
-        "short_label": "Expand Bengaluru High-Density",
-        "impact_8w_inr": 17816.0,
-        "effort": "High",
-        "effort_score": 4.0,
-        "confidence": "Exploratory",
-        "owner": "City Ops · Bengaluru",
-        "page": "views/03_city_performance.py",
-        "page_label": "View Bengaluru Store Benchmarks",
-        "formula": "Bengaluru runs at -₹17,816 net across 4 stores (44.96 orders/night vs 46.0 BE); SBEN01 already +₹637 profitable.",
+    "CRM & Fulfillment Quality": {
+        "short_label": "Audit Night Refunds & CRM",
+        "impact_8w_inr": 14000.0,
+        "effort": "Low-Med",
+        "effort_score": 2.1,
+        "confidence": "Medium (Obs.)",
+        "owner": "CRM & Fulfillment Lead",
+        "page": "views/04_customer_experiment.py",
+        "page_label": "View Overlap & Refund Test",
+        "formula": "Closing half the 2.72% vs 1.81% refund gap recovers ~₹64,000 GMV (₹1,39,40,154 × 0.45pp) × 22% goods margin ≈ ₹14,000/8w.",
     },
 }
 
@@ -236,13 +236,13 @@ audit_tbl = pd.DataFrame(
     [
         {
             "Stage": str(r["stage_name"]),
+            "Status": str(r["validation_result"]),
             "Source": str(r["source_table"]),
             "Input Rows": count_ind(int(r["original_row_count"])),
             "Output Rows": count_ind(int(r["processed_row_count"])),
             "Removed / Split": count_ind(int(r["removed_row_count"])),
-            "Rule": str(r["removal_reason"]),
-            "Status": str(r["validation_result"]),
             "Updated (IST)": str(r["recorded_at_ist"])[:19],
+            "Rule": str(r["removal_reason"]),
         }
         for _, r in audit_df.iterrows()
     ]
@@ -250,14 +250,14 @@ audit_tbl = pd.DataFrame(
 data_table(
     audit_tbl,
     column_config={
-        "Stage": st.column_config.TextColumn("Stage", pinned=True, alignment="left"),
-        "Source": st.column_config.TextColumn("Source Table", alignment="left"),
-        "Input Rows": st.column_config.TextColumn("Input", alignment="right"),
-        "Output Rows": st.column_config.TextColumn("Output", alignment="right"),
-        "Removed / Split": st.column_config.TextColumn("Removed / Split", alignment="right"),
-        "Rule": st.column_config.TextColumn("Pipeline Rule & Outcome", width="large"),
-        "Status": st.column_config.TextColumn("Status", alignment="left"),
-        "Updated (IST)": st.column_config.TextColumn("Timestamp (IST)", alignment="left"),
+        "Stage": st.column_config.TextColumn("Stage", pinned=True, width="medium", alignment="left"),
+        "Status": st.column_config.TextColumn("Status", width="small", alignment="left"),
+        "Source": st.column_config.TextColumn("Source Table", width="medium", alignment="left"),
+        "Input Rows": st.column_config.TextColumn("Input", width="small", alignment="right"),
+        "Output Rows": st.column_config.TextColumn("Output", width="small", alignment="right"),
+        "Removed / Split": st.column_config.TextColumn("Removed", width="small", alignment="right"),
+        "Updated (IST)": st.column_config.TextColumn("Updated (IST)", width="medium", alignment="left"),
+        "Rule": st.column_config.TextColumn("Pipeline Rule & Outcome", width="medium", alignment="left"),
     },
     height=310,
 )

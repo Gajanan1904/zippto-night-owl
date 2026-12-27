@@ -258,9 +258,9 @@ data_table(
     column_config={
         "ID": st.column_config.TextColumn("ID", pinned=True, width="small"),
         "Business Question": st.column_config.TextColumn("Question", width="medium"),
-        "Verified Result": st.column_config.TextColumn("Verified Result", width="medium"),
+        "Verified Result": st.column_config.TextColumn("Verified Result", width="large"),
         "Validation": st.column_config.TextColumn("Status", width="small"),
-        "Basis": st.column_config.TextColumn("Validation Note", width="large"),
+        "Basis": st.column_config.TextColumn("Validation Note", width="medium"),
     },
 )
 

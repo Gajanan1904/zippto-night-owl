@@ -232,3 +232,23 @@ print("WARM_RECOVERY_OK")
     )
     assert "WARM_RECOVERY_OK" in proc.stdout
 
+
+def test_ui_icons_and_hygiene_coverage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify every icon referenced across UI views resolves and `ui/` imports without PySpark."""
+    import importlib
+    from scripts.check_repo_hygiene import (
+        PYTHON_DIRS,
+        check_secrets_across_repo,
+        check_streamlit_no_runtime_pyspark,
+        check_ui_icons,
+    )
+
+    assert "ui" in PYTHON_DIRS
+    assert check_ui_icons() == []
+    assert check_streamlit_no_runtime_pyspark() == []
+    assert check_secrets_across_repo() == []
+
+    monkeypatch.setitem(sys.modules, "pyspark", None)
+    for mod_name in ("ui.tokens", "ui.icons", "ui.formatters", "ui.theme", "ui.charts", "ui.components", "ui.shell"):
+        assert importlib.import_module(mod_name) is not None
+

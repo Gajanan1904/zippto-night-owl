@@ -48,13 +48,14 @@
        ├──► PostgreSQL `reporting.*` Views (Direct Source of Truth)
        │         ├──► Power BI Desktop (6-Page CFO Dashboard)
        │         └──► SQL Validation & Reproducibility Suite
-       └──► Streamlit Decision Engine (`streamlit_app/`)
+       └──► Streamlit 7-Page Decision Engine (`streamlit_app/` + `ui/`)
                  ├── Executive Overview & KPIs
                  ├── Hourly Operations Intelligence
                  ├── City & Store Performance
                  ├── Customer & Experiment Intelligence
                  ├── Interactive Scenario Simulator
-                 └── Evidence-Based Recommendations
+                 ├── Evidence-Based Recommendations & Audit
+                 └── Grounded AI Analyst (9 Read-Only Tools)
 ```
 
 ---
@@ -80,4 +81,4 @@
 - **`raw`**: `raw_orders` preserving every raw CSV row, original string timestamp, raw city spelling, and ingestion batch metadata.
 - **`staging`**: `etl_audit_log`, `etl_exceptions` capturing row counts, removal reasons, and validation results per run.
 - **`analytics`**: Normalized core tables (`customers`, `stores`, `riders`, `experiment_assignments`, `clean_orders`, `refunds`, `hourly_rider_costs`, `business_cost_config`) plus Gold tables (`order_profitability`, `store_night_economics`, `city_profitability`, `hourly_profitability`, `customer_metrics`, `experiment_results`).
-- **`reporting`**: Read-only SQL views (`v_executive_kpis`, `v_mandatory_q_summary`, `v_hourly_night_operations`, `v_city_performance`, `v_store_night_utilization`, `v_customer_cohort_summary`, `v_experiment_itt`, `v_unit_economics_waterfall`) consumed by both Power BI and Streamlit.
+- **`reporting`**: Read-only SQL views (`v_executive_kpis`, `v_hourly_night_operations`, `v_city_performance`, `v_store_night_utilization`, `v_customer_cohort_summary`, `v_experiment_itt`, `v_unit_economics_waterfall`, `v_daily_night_vs_day_trends`) consumed by both Power BI and Streamlit.

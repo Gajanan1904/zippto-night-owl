@@ -204,15 +204,15 @@ else:
     data_table(
         top10_tbl,
         column_config={
-            "Store": st.column_config.TextColumn("Store", pinned=True, alignment="left"),
-            "City": st.column_config.TextColumn("City", alignment="left"),
-            "Orders / Night": st.column_config.TextColumn("Orders / Night", alignment="right"),
-            "BE / Night": st.column_config.TextColumn("BE / Night", alignment="right"),
-            "Gap to BE / Night": st.column_config.TextColumn("Gap to BE", alignment="right"),
-            "Total Loss": st.column_config.TextColumn("Net Contrib", alignment="right"),
-            "Net / Order": st.column_config.TextColumn("Net / Order", alignment="right"),
-            "On-Time": st.column_config.TextColumn("On-Time", alignment="right"),
-            "Flag": st.column_config.TextColumn("Status", alignment="left"),
+            "Store": st.column_config.TextColumn("Store", pinned=True, width="small", alignment="left"),
+            "City": st.column_config.TextColumn("City", width="small", alignment="left"),
+            "Orders / Night": st.column_config.TextColumn("Orders/Nt", width="small", alignment="right"),
+            "BE / Night": st.column_config.TextColumn("BE/Nt", width="small", alignment="right"),
+            "Gap to BE / Night": st.column_config.TextColumn("Gap/Nt", width="small", alignment="right"),
+            "Total Loss": st.column_config.TextColumn("Net Contrib", width="small", alignment="right"),
+            "Net / Order": st.column_config.TextColumn("Net/Ord", width="small", alignment="right"),
+            "On-Time": st.column_config.TextColumn("SLA %", width="small", alignment="right"),
+            "Flag": st.column_config.TextColumn("Status", width="small", alignment="left"),
         },
     )
 
